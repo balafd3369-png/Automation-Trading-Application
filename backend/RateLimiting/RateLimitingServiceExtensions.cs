@@ -65,8 +65,12 @@ public static class RateLimitingServiceExtensions
         int windowSeconds,
         string suffix)
     {
-        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var partitionKey = $"{ip}:{suffix}";
+        // Logged-in users get their own bucket so testers behind one NAT / office IP don't share a limit.
+        var userId = context.Items["UserId"]?.ToString();
+        var client = !string.IsNullOrWhiteSpace(userId)
+            ? $"user:{userId}"
+            : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+        var partitionKey = $"{client}:{suffix}";
         return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
         {
             AutoReplenishment = true,

@@ -520,6 +520,13 @@ if (chartStartup.PlatformWorkerEnabled && !(appConfig.Dhan.Enabled && appConfig.
 
 
 
+// Trusts X-Forwarded-For only from loopback, i.e. nginx on the same host (run the container with --network host).
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+        | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+});
+
 app.UseRouting();
 
 app.UseCors();
