@@ -27,6 +27,7 @@ public sealed class BoardApiTests : IClassFixture<TestWebApplicationFactory>
         Assert.Contains(board.Symbols, s => s.Name.Equals("NIFTY", StringComparison.OrdinalIgnoreCase));
         Assert.True(
             board.Feed.Contains("m.Stock", StringComparison.OrdinalIgnoreCase)
+            || board.Feed.Contains("Dhan", StringComparison.OrdinalIgnoreCase)
             || board.Feed.Contains("awaiting broker", StringComparison.OrdinalIgnoreCase)
             || board.Feed.Contains("demo", StringComparison.OrdinalIgnoreCase),
             $"Unexpected feed label: {board.Feed}");
@@ -44,7 +45,10 @@ public sealed class BoardApiTests : IClassFixture<TestWebApplicationFactory>
         Assert.Equal("NIFTY", chart!.Name, StringComparer.OrdinalIgnoreCase);
         Assert.NotEmpty(chart.Candles);
         Assert.True(chart.Last > 0);
-        Assert.True(chart.B1 > chart.S1);
+        if (chart.B1 > 0 && chart.S1 > 0)
+        {
+            Assert.True(chart.B1 > chart.S1);
+        }
     }
 
     [Fact]

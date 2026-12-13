@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-01T08:58:00+05:30",
+  "tasks": [
+    {
+      "task_id": "DOC-WF-DEMO-001",
+      "phase_id": "WF-0",
+      "description": "Documentation-only demo proving multi-agent file handoff (no application code).",
+      "priority": "P5",
+      "dependencies": [],
+      "assigned_agent": "orchestrator-agent",
+      "status": "APPROVED",
+      "architecture_approval": "docs/agent-workflow/APPROVALS/DOC-WF-DEMO-001.md",
+      "implementation_status": "COMPLETE",
+      "testing_status": "PASS",
+      "validation_status": "PASS",
+      "final_approval": "docs/agent-workflow/APPROVALS/DOC-WF-DEMO-001.md#final_signoff",
+      "changed_files": ["docs/agent-workflow/HISTORY/DOC-WF-DEMO-001-demo-note.md"],
+      "evidence_links": [
+        "docs/agent-workflow/IMPLEMENTATION-REPORTS/DOC-WF-DEMO-001.md",
+        "docs/agent-workflow/TEST-REPORTS/DOC-WF-DEMO-001.md",
+        "docs/agent-workflow/VALIDATION-REPORTS/DOC-WF-DEMO-001.md"
+      ],
+      "blockers": [],
+      "last_updated": "2026-12-01T08:25:00+05:30"
+    },
+    {
+      "task_id": "P0-SEC-002",
+      "phase_id": "P0",
+      "description": "Remove committed Dhan credentials; user-secrets workflow.",
+      "priority": "P0",
+      "dependencies": [],
+      "assigned_agent": "implementation-agent",
+      "status": "APPROVED",
+      "architecture_approval": "docs/agent-workflow/APPROVALS/P0-SEC-002.md",
+      "implementation_status": "COMPLETE",
+      "testing_status": "PASS",
+      "validation_status": "PASS",
+      "final_approval": "docs/agent-workflow/APPROVALS/P0-SEC-002.md#final_signoff",
+      "changed_files": [
+        "backend/appsettings.Development.json",
+        "backend/appsettings.Development.example.json",
+        "backend/tests/TradeWithBeast.Tests/Configuration/AppsettingsSecretsHygieneTests.cs",
+        "docs/CONFIGURATION.md",
+        "HOW-TO-RUN.md"
+      ],
+      "evidence_links": [
+        "docs/phase1d.1/evidence/P0-SEC-002-TEST-HANDOFF.md",
+        "docs/agent-workflow/TEST-REPORTS/P0-SEC-002.md",
+        "docs/agent-workflow/VALIDATION-REPORTS/P0-SEC-002.md"
+      ],
+      "blockers": ["P0-SEC-001 human JWT rotation at Dhan portal"],
+      "last_updated": "2026-12-01T08:32:00+05:30"
+    },
+    {
+      "task_id": "P0-SEC-001",
+      "phase_id": "P0",
+      "description": "Rotate exposed Dhan JWT at broker portal (operator).",
+      "priority": "P0",
+      "dependencies": [],
+      "assigned_agent": "human",
+      "status": "BLOCKED",
+      "architecture_approval": null,
+      "implementation_status": "NOT_STARTED",
+      "testing_status": "NOT_STARTED",
+      "validation_status": "NEEDS_HUMAN_APPROVAL",
+      "final_approval": null,
+      "changed_files": [],
+      "evidence_links": [],
+      "blockers": ["Requires human login at Dhan portal"],
+      "last_updated": "2026-12-01T08:25:00+05:30"
+    },
+    {
+      "task_id": "P0-SEC-003",
+      "phase_id": "P0",
+      "description": "Prevent credential re-commit (.gitignore / CI grep).",
+      "priority": "P0",
+      "dependencies": ["P0-SEC-002"],
+      "assigned_agent": "implementation-agent",
+      "status": "APPROVED",
+      "architecture_approval": "docs/agent-workflow/APPROVALS/P0-SEC-003.md",
+      "implementation_status": "COMPLETE",
+      "testing_status": "PASS",
+      "validation_status": "PASS",
+      "final_approval": "docs/agent-workflow/APPROVALS/P0-SEC-003.md#final_signoff",
+      "changed_files": [
+        ".gitignore",
+        "scripts/validate-appsettings-secrets.ps1",
+        "scripts/validate-agent-workflow.ps1",
+        "scripts/agent-workflow-status.ps1",
+        "docs/CONFIGURATION.md"
+      ],
+      "evidence_links": [
+        "docs/agent-workflow/IMPLEMENTATION-REPORTS/P0-SEC-003.md",
+        "docs/agent-workflow/TEST-REPORTS/P0-SEC-003.md",
+        "docs/agent-workflow/VALIDATION-REPORTS/P0-SEC-003.md"
+      ],
+      "blockers": [],
+      "last_updated": "2026-12-01T08:36:00+05:30"
+    },
+    {
+      "task_id": "P1-VAL-001",
+      "phase_id": "P1",
+      "description": "Stage 2 six-gate live validation during market session.",
+      "priority": "P1",
+      "dependencies": ["P0-SEC-002"],
+      "assigned_agent": "human",
+      "status": "NEW",
+      "architecture_approval": null,
+      "implementation_status": "NOT_STARTED",
+      "testing_status": "NOT_STARTED",
+      "validation_status": "NOT_STARTED",
+      "final_approval": null,
+      "changed_files": [],
+      "evidence_links": ["docs/phase1d.1/STAGE-2-ONE-PAGE-RUNBOOK.md"],
+      "blockers": ["Market hours + m.Stock session + metrics evidence"],
+      "last_updated": "2026-12-01T08:25:00+05:30"
+    },
+    {
+      "task_id": "P1-VAL-002",
+      "phase_id": "P1",
+      "description": "Archive Stage 2 sign-off evidence.",
+      "priority": "P1",
+      "dependencies": ["P1-VAL-001"],
+      "assigned_agent": "architecture-agent",
+      "status": "NEW",
+      "architecture_approval": null,
+      "implementation_status": "NOT_STARTED",
+      "testing_status": "NOT_STARTED",
+      "validation_status": "NOT_STARTED",
+      "final_approval": null,
+      "changed_files": [],
+      "evidence_links": [],
+      "blockers": ["P1-VAL-001 must PASS"],
+      "last_updated": "2026-12-01T08:25:00+05:30"
+    },
+    {
+      "task_id": "LATENCY-PHASE-A-2026-12-01",
+      "phase_id": "P2-PERF",
+      "description": "Phase A HTTP chart API latency baseline (1/10/50/100 VU); archive evidence.",
+      "priority": "P2",
+      "dependencies": [],
+      "assigned_agent": "testing-agent",
+      "status": "APPROVED",
+      "architecture_approval": "docs/agent-workflow/APPROVALS/LATENCY-PHASE-A-2026-12-01.md",
+      "implementation_status": "COMPLETE",
+      "testing_status": "PASS",
+      "validation_status": "PASS",
+      "final_approval": "docs/agent-workflow/APPROVALS/LATENCY-PHASE-A-2026-12-01.md#final_signoff",
+      "changed_files": [
+        "docs/performance/evidence/LATENCY-RUN-20251201.md",
+        "docs/performance/evidence/http-chart-20251201/"
+      ],
+      "evidence_links": [
+        "docs/performance/evidence/LATENCY-RUN-20251201.md",
+        "docs/performance/AGENT-REPORTS/architecture-agent-phase-a.md",
+        "docs/agent-workflow/TEST-REPORTS/LATENCY-PHASE-A-2026-12-01.md",
+        "docs/agent-workflow/VALIDATION-REPORTS/LATENCY-PHASE-A-2026-12-01.md"
+      ],
+      "blockers": [],
+      "last_updated": "2026-12-01T08:58:00+05:30"
+    }
+  ]
+}

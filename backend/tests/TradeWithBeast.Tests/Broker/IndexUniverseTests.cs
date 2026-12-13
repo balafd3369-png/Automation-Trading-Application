@@ -8,6 +8,7 @@ public sealed class IndexUniverseTests
     [InlineData(26000, "NSE", "NIFTY")]
     [InlineData(26009, "NSE", "BANKNIFTY")]
     [InlineData(26037, "NSE", "FINNIFTY")]
+    [InlineData(26074, "NSE", "MIDCPNIFTY")]
     public void TryResolveBoardByInstrumentToken_maps_nse_indices(int token, string exchange, string expected)
     {
         Assert.True(IndexUniverse.TryResolveBoardByInstrumentToken(token, exchange, out var name));
@@ -65,6 +66,15 @@ public sealed class IndexUniverseTests
         var keys = IndexUniverse.QuoteKeys["ICICIPRULI"];
         Assert.Contains("NSE:ICICIPRULI-EQ", keys);
         Assert.Contains("NSE:ICICIPRULI", keys);
+        Assert.Contains("NSE:ICICILIFE-EQ", keys);
+    }
+
+    [Fact]
+    public void RegisterKnownEquityInstrumentTokens_includes_icicipruli_nse_token()
+    {
+        IndexUniverse.RegisterKnownEquityInstrumentTokens();
+        Assert.True(IndexUniverse.TryGetEquityInstrumentToken("ICICIPRULI", out var token));
+        Assert.Equal(18652, token);
     }
 
     [Theory]

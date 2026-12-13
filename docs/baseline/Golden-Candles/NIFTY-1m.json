@@ -1,0 +1,19 @@
+{
+    "body":  {
+                 "name":  "NIFTY",
+                 "candles":  [
+
+                             ],
+                 "last":  25800.6,
+                 "b2":  0,
+                 "b1":  0,
+                 "s":  0,
+                 "s1":  0,
+                 "s2":  0,
+                 "chartSource":  "Dhan"
+             },
+    "interval":  "minute",
+    "latencyMs":  17,
+    "symbol":  "NIFTY",
+    "capturedAt":  "2026-11-21T22:23:48.0970177Z"
+}

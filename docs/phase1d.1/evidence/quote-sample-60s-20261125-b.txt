@@ -1,0 +1,24 @@
+﻿2026-11-25 15:34:06 NIFTY last= ts= boardUpdated=2026-11-25T10:04:05.1615566+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:06 SBIN last= ts=
+2026-11-25 15:34:11 NIFTY last= ts= boardUpdated=2026-11-25T10:04:10.2750133+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:11 SBIN last= ts=
+2026-11-25 15:34:16 NIFTY last= ts= boardUpdated=2026-11-25T10:04:15.381115+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:16 SBIN last= ts=
+2026-11-25 15:34:21 NIFTY last= ts= boardUpdated=2026-11-25T10:04:20.4817249+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:21 SBIN last= ts=
+2026-11-25 15:34:26 NIFTY last= ts= boardUpdated=2026-11-25T10:04:25.6229221+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:26 SBIN last= ts=
+2026-11-25 15:34:31 NIFTY last= ts= boardUpdated=2026-11-25T10:04:30.7516342+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:31 SBIN last= ts=
+2026-11-25 15:34:36 NIFTY last= ts= boardUpdated=2026-11-25T10:04:35.8730474+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:36 SBIN last= ts=
+2026-11-25 15:34:41 NIFTY last= ts= boardUpdated=2026-11-25T10:04:40.984299+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:41 SBIN last= ts=
+2026-11-25 15:34:46 NIFTY last= ts= boardUpdated=2026-11-25T10:04:46.0918572+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:46 SBIN last= ts=
+2026-11-25 15:34:51 NIFTY last= ts= boardUpdated=2026-11-25T10:04:51.2112691+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:51 SBIN last= ts=
+2026-11-25 15:34:56 NIFTY last= ts= boardUpdated=2026-11-25T10:04:56.3224188+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:34:56 SBIN last= ts=
+2026-11-25 15:35:01 NIFTY last= ts= boardUpdated=2026-11-25T10:05:01.4617793+00:00 feed=Dhan (prices/charts)
+2026-11-25 15:35:01 SBIN last= ts=

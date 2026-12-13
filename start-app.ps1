@@ -16,11 +16,32 @@ if ($LASTEXITCODE -ne 0) {
 }
 Pop-Location
 
-Write-Host 'Starting backend (45211)...' -ForegroundColor Cyan
+$platformInfra = Join-Path $root 'scripts\platform-infra.ps1'
+if (Test-Path $platformInfra) {
+    Write-Host 'Ensuring Platform data plane (Redis + Timescale)...' -ForegroundColor Cyan
+    & $platformInfra | Out-Null
+}
+
+$chartDataPlane = if ($env:Chart__DataPlane) { $env:Chart__DataPlane } else { 'Platform' }
+$chartWorkerEnabled = if ($env:Chart__PlatformWorkerEnabled) { $env:Chart__PlatformWorkerEnabled } else { 'true' }
+$chartDemoTicks = if ($env:Chart__PlatformWorkerDemoTicks) { $env:Chart__PlatformWorkerDemoTicks } else { 'true' }
+$chartEquityLive = if ($env:Chart__PlatformEquityLiveEnabled) { $env:Chart__PlatformEquityLiveEnabled } else { 'false' }
+$chartEquityMax = if ($env:Chart__PlatformEquityLiveMaxSymbols) { $env:Chart__PlatformEquityLiveMaxSymbols } else { '65' }
+
+Write-Host "Starting backend (45211) - Chart:DataPlane=$chartDataPlane EquityLive=$chartEquityLive MaxSymbols=$chartEquityMax DemoTicks=$chartDemoTicks..." -ForegroundColor Cyan
 Start-Process powershell -ArgumentList @(
     '-NoExit',
     '-Command',
-    "Set-Location '$backend'; `$env:ASPNETCORE_ENVIRONMENT='Development'; dotnet run --no-build --no-launch-profile --urls http://0.0.0.0:45211"
+    @"
+Set-Location '$backend'
+`$env:ASPNETCORE_ENVIRONMENT='Development'
+`$env:Chart__DataPlane='$chartDataPlane'
+`$env:Chart__PlatformWorkerEnabled='$chartWorkerEnabled'
+`$env:Chart__PlatformWorkerDemoTicks='$chartDemoTicks'
+`$env:Chart__PlatformEquityLiveEnabled='$chartEquityLive'
+`$env:Chart__PlatformEquityLiveMaxSymbols='$chartEquityMax'
+dotnet run --no-build --no-launch-profile --urls http://0.0.0.0:45211
+"@
 )
 
 $deadline = (Get-Date).AddSeconds(45)
@@ -60,7 +81,7 @@ try {
     Write-Host "Frontend is up (HTTP $($ui.StatusCode))." -ForegroundColor Green
 }
 catch {
-    Write-Host 'Frontend still starting — open http://127.0.0.1:45212 in ~30s.' -ForegroundColor Yellow
+    Write-Host 'Frontend still starting - open http://127.0.0.1:45212 in ~30s.' -ForegroundColor Yellow
 }
 
 Write-Host ''

@@ -32,7 +32,7 @@ export interface AppNavigationState {
   optionsChartMode: AppOptionsChartMode | null;
 }
 
-export const MARKET_INDEX_SYMBOLS = new Set(['NIFTY', 'SENSEX', 'BANKNIFTY', 'FINNIFTY']);
+export const MARKET_INDEX_SYMBOLS = new Set(['NIFTY', 'SENSEX', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
 
 const DEFAULT_NAV: AppNavigationState = {
   centerView: 'market',

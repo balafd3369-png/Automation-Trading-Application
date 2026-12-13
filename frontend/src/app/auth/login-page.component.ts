@@ -8,7 +8,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { take } from 'rxjs';
-import { AuthService } from '../core/auth.service';
+import { AuthService, AuthUser } from '../core/auth.service';
 import { environment } from '../../environments/environment';
 
 @Component({
@@ -23,13 +23,6 @@ import { environment } from '../../environments/environment';
         This is your <strong>platform account</strong> (email + password below). It is not the m.Stock
         broker login in the top bar.
       </p>
-      @if (showDevDefaults) {
-        <p class="dev-defaults">
-          Local default admin: <code>admin&#64;tradewithbeast.local</code> /
-          <code>ChangeMe-Admin-123!</code> (unless you changed
-          <code>SystemIdentity:AdminPassword</code> in backend user secrets).
-        </p>
-      }
       <form (ngSubmit)="submit()">
         <label>
           Email
@@ -75,14 +68,10 @@ import { environment } from '../../environments/environment';
       gap: 0.5rem;
       margin-top: 1rem;
     }
-    .hint,
-    .dev-defaults {
+    .hint {
       font-size: 0.8rem;
       line-height: 1.35;
       color: #a8b4c8;
-    }
-    .dev-defaults code {
-      font-size: 0.78rem;
     }
     .msg {
       margin-top: 1rem;
@@ -99,8 +88,6 @@ export class LoginPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly cdr = inject(ChangeDetectorRef);
 
-  readonly showDevDefaults = !environment.production;
-
   ngOnInit(): void {
     if (!environment.requireAuth) {
       return;
@@ -108,7 +95,7 @@ export class LoginPageComponent implements OnInit {
     this.auth.ensureSession().pipe(take(1)).subscribe((ok) => {
       const user = this.auth.user;
       if (ok && user) {
-        void this.router.navigateByUrl(this.auth.homeRouteForUser(user));
+        this.navigateAfterAuth(user);
       }
     });
   }
@@ -129,7 +116,7 @@ export class LoginPageComponent implements OnInit {
       return;
     }
     this.auth.login(email, password).subscribe({
-      next: (session) => void this.router.navigateByUrl(this.auth.homeRouteForUser(session.user)),
+      next: (session) => this.navigateAfterAuth(session.user),
       error: (err) => {
         this.message = this.readAuthError(err, 'Login failed');
         this.cdr.markForCheck();
@@ -153,12 +140,16 @@ export class LoginPageComponent implements OnInit {
     }
     const displayName = (this.displayName || email).trim();
     this.auth.register(email, password, displayName).subscribe({
-      next: (session) => void this.router.navigateByUrl(this.auth.homeRouteForUser(session.user)),
+      next: (session) => this.navigateAfterAuth(session.user),
       error: (err) => {
         this.message = this.readAuthError(err, 'Registration failed');
         this.cdr.markForCheck();
       },
     });
+  }
+
+  private navigateAfterAuth(user: AuthUser): void {
+    void this.router.navigateByUrl(this.auth.homeRouteForUser(user), { replaceUrl: true });
   }
 
   private readAuthError(err: unknown, fallback: string): string {

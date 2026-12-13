@@ -1,8 +1,8 @@
 # Final deployment readiness — restricted production
 
-**Date:** 2026-11-16  
+**Date:** 2026-11-16 (updated evening)  
 **Scope:** Single-host DigitalOcean deploy, **live trading disabled**, auth required  
-**Deployment executed:** No (artifacts and runbooks prepared only)
+**Deployment executed:** No (artifacts rebuilt locally; upload blocked until G3 on droplet)
 
 ## Final decision
 
@@ -23,6 +23,11 @@ Live money remains **NO-GO** until `docs/MANUAL-LIVE-RISK-REMEDIATION.md` is com
 | Production Angular template `@else if` alias | Fixed earlier in `app.component.html` |
 | SQLite packages | `Microsoft.Data.Sqlite` 10.0.0 + `SQLitePCLRaw.bundle_e_sqlite3` 3.0.5 + `SQLitePCLRaw.lib.e_sqlite3` 3.50.3 |
 | Missing DO deploy assets | Added `deploy/digitalocean/*` |
+| No API rate limiting | ASP.NET fixed-window limits (auth / API / SignalR); optional nginx snippet |
+| Angular `browser/` output broke nginx root | `deploy-release.ps1` copies `dist/frontend/browser/*` → `artifacts/web/` |
+| `upload-release.ps1` bundle SCP on Windows | Per-file `scp` from bundle |
+| Upload before G3 | `upload-release.ps1` requires `-IUnderstandG3Required` + `preflight.ps1` |
+| Untracked frontend WIP broke prod build | Moved to `local-wip/` (gitignored) |
 
 ---
 
@@ -52,7 +57,7 @@ Live money remains **NO-GO** until `docs/MANUAL-LIVE-RISK-REMEDIATION.md` is com
 
 ```text
 dotnet build -c Release     → SUCCESS (0 warnings)
-dotnet test -c Release      → 271 passed, 0 failed (~13s)
+dotnet test -c Release      → 276 passed, 0 failed (~13s)
 ```
 
 ---
@@ -157,11 +162,21 @@ Post-deploy: confirm comprehensive report timestamps advance via admin health AP
 
 ## 12. Remaining manual actions
 
-- [ ] Provision DO droplet, volume, DNS, TLS
-- [ ] Fill `/etc/tradewithbeast/environment` from template
-- [ ] Run deploy scripts and post-deploy checklist in runbook
-- [ ] Configure external health monitor
-- [ ] Commit/tag release artifacts in git (optional)
+Workstation (ready now):
+
+```powershell
+.\deploy\digitalocean\deploy-release.ps1
+.\deploy\digitalocean\preflight.ps1
+```
+
+DigitalOcean (you):
+
+- [ ] Provision droplet, volume, DNS, TLS (`docs/PHASE9B-DIGITALOCEAN-PROVISIONING.md`)
+- [ ] `verify-infrastructure.sh` → **G3 PASS**
+- [ ] Fill `/etc/tradewithbeast/environment` from `env.template` (mode 600)
+- [ ] `upload-release.ps1 -Server <IP> -IdentityFile <key> -IUnderstandG3Required`
+- [ ] On server: `bash deploy-on-droplet.sh ./artifacts/api ./artifacts/web`
+- [ ] Commit/tag this branch when satisfied; refresh `docs/RELEASE-CHECKSUMS.json` after final `deploy-release.ps1`
 
 ---
 

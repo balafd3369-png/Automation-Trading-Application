@@ -1,13 +1,21 @@
+using TradeWithBeast.Configuration;
 using TradeWithBeast.Models;
 
 namespace TradeWithBeast.Services;
 
 public sealed class AuthService
 {
-    private static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(7);
     private readonly UserIdentityStore _users;
+    private readonly SecurityOptions _security;
 
-    public AuthService(UserIdentityStore users) => _users = users;
+    public AuthService(UserIdentityStore users, SecurityOptions security)
+    {
+        _users = users;
+        _security = security;
+    }
+
+    private TimeSpan SessionLifetime =>
+        TimeSpan.FromHours(Math.Clamp(_security.SessionLifetimeHours, 1, 24 * 14));
 
     public (bool Success, string Message, AuthSessionResponse? Session) Register(
         AuthRegisterRequest request,

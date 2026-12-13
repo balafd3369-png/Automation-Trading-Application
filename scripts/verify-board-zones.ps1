@@ -23,6 +23,10 @@ $skipped = @()
 $ok = 0
 
 foreach ($sym in $board.symbols) {
+    if ($sym.zonesVerified -eq $false) {
+        $bad += [pscustomobject]@{ name = $sym.name; detail = 'zonesVerified=false' }
+        continue
+    }
     if ($sym.todayOpen -le 0 -or $sym.yesterdayHigh -le 0 -or $sym.yesterdayLow -le 0) {
         $skipped += $sym.name
         continue

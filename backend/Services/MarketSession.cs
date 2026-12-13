@@ -4,7 +4,7 @@ namespace TradeWithBeast.Services;
 
 public static class MarketSession
 {
-    private static readonly TimeZoneInfo Ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static readonly TimeZoneInfo Ist = IndiaStandardTime.Zone;
     private static readonly TimeSpan Open = new(9, 15, 0);
     private static readonly TimeSpan EntryCutoff = new(15, 10, 0);
     private static readonly TimeSpan Close = new(15, 30, 0);

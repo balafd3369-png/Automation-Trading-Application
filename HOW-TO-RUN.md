@@ -1,6 +1,6 @@
 # How to Run — Trade with Beast
 
-Cursor-style **pressure board** for NSE indices and stocks. Mock prices work out of the box; connect **m.Stock** for live quotes and charts.
+Cursor-style **pressure board** for NSE indices and stocks. With **Dhan** credentials configured, prices, charts, zones, options, and live orders use Dhan (no m.Stock OTP). See [docs/MIGRATION-MSTOCK-TO-DHAN.md](docs/MIGRATION-MSTOCK-TO-DHAN.md).
 
 | Service   | Port  | URL |
 |-----------|-------|-----|
@@ -70,6 +70,18 @@ dotnet user-secrets set "MStock:ApiKey" "YOUR_API_KEY"
 dotnet user-secrets set "MStock:Username" "YOUR_MSTOCK_USERNAME"
 dotnet user-secrets set "MStock:Password" "YOUR_MSTOCK_PASSWORD"
 ```
+
+### Dhan credentials (charts / board LTP reference)
+
+Do not put tokens in `appsettings.Development.json`:
+
+```powershell
+cd backend
+dotnet user-secrets set "Dhan:ClientId" "YOUR_DHAN_CLIENT_ID"
+dotnet user-secrets set "Dhan:AccessToken" "YOUR_DHAN_ACCESS_TOKEN"
+```
+
+See `backend/appsettings.Development.example.json` for the rest of local defaults.
 
 Session token is saved to:
 
@@ -190,7 +202,7 @@ See [docs/DEPLOYMENT-HARDENING.md](docs/DEPLOYMENT-HARDENING.md) for the full ch
 
 Legacy anonymous API (old `local-user` paper rows) only works when **both** backend `AllowAnonymousLocalUser` and frontend `requireAuth: false` are set.
 
-After login: **Admin** → `#/admin`, **Trader** → `#/dashboard`, then use Market / Manual for shared quotes and personal paper trades.
+After login: **Admin** → `#/admin`, **Trader** → `#/market` (trading workbench). Use **My dashboard** in the account menu for portfolio summary.
 
 ---
 

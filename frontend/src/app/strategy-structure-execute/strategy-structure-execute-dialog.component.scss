@@ -1,0 +1,141 @@
+.structure-exec-backdrop {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  z-index: 1200;
+}
+
+.structure-exec-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1201;
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(90vh, 720px);
+  overflow: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg, 0 12px 40px rgba(0, 0, 0, 0.25));
+}
+
+.structure-exec-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+  }
+}
+
+.structure-exec-close {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.structure-exec-body {
+  padding: 14px 16px;
+}
+
+.structure-exec-intro {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.structure-exec-capital {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-muted) 40%, transparent);
+  font-size: 13px;
+
+  strong {
+    font-size: 18px;
+  }
+}
+
+.structure-exec-capital-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.structure-exec-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.structure-exec-primary,
+.structure-exec-secondary {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.structure-exec-secondary {
+  border: 1px solid var(--border);
+  background: transparent;
+}
+
+.structure-exec-primary {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-gradient);
+  color: #fff;
+}
+
+.structure-exec-result-dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  dt {
+    margin: 0;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 800;
+    text-align: right;
+    word-break: break-all;
+  }
+}
+
+.structure-exec-detail {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.structure-exec-error {
+  margin: 0;
+  color: var(--danger, #c33);
+  font-size: 13px;
+}

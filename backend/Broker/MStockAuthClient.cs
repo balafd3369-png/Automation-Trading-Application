@@ -16,6 +16,7 @@ public sealed class MStockAuthClient : IBrokerMarketClient
     private readonly MStockOptions _options;
     private readonly MStockSessionStore _sessions;
     private readonly MStockLoginContext _login;
+    private readonly MStockSessionSignal _sessionSignal;
     private readonly ILogger<MStockAuthClient> _log;
     private readonly object _gate = new();
     private string _accessToken = "";
@@ -25,18 +26,25 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         MStockOptions options,
         MStockSessionStore sessions,
         MStockLoginContext login,
+        MStockSessionSignal sessionSignal,
         ILogger<MStockAuthClient> log)
     {
         _http = httpFactory.CreateClient("mstock");
         _options = options;
         _sessions = sessions;
         _login = login;
+        _sessionSignal = sessionSignal;
         _log = log;
         _http.BaseAddress = new Uri(options.RestBaseUrl.TrimEnd('/') + "/");
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _accessToken = FirstNonEmpty(options.AccessToken, sessions.ReadToken());
     }
 
+    /// <summary>
+    /// True when a non-empty access token is loaded (memory, session file, or config bootstrap).
+    /// Does <b>not</b> mean the broker accepts REST or WebSocket market data — use
+    /// <see cref="RestSessionLooksValidAsync"/> before opening the platform worker WS.
+    /// </summary>
     public bool HasSession
     {
         get
@@ -53,6 +61,45 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         }
     }
 
+    /// <summary>
+    /// Type A stream keep-alive per Mirae docs: send <c>LOGIN:{access_token}</c> as text immediately after WS connect.
+    /// </summary>
+    public bool TryGetWebSocketLoginMessage(out string loginMessage)
+    {
+        loginMessage = "";
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(_accessToken))
+            {
+                _accessToken = _sessions.ReadToken() ?? "";
+            }
+
+            if (string.IsNullOrWhiteSpace(_accessToken))
+            {
+                return false;
+            }
+
+            loginMessage = $"LOGIN:{_accessToken}";
+            return true;
+        }
+    }
+
+    /// <summary>Short fingerprint for logs — proves worker WS query uses the same token as OTP storage.</summary>
+    public string SessionTokenFingerprint()
+    {
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(_accessToken))
+            {
+                return "(none)";
+            }
+
+            var span = _accessToken.AsSpan();
+            var tail = span.Length <= 6 ? span : span[^6..];
+            return new string(tail);
+        }
+    }
+
     public void ClearSession()
     {
         lock (_gate)
@@ -62,6 +109,7 @@ public sealed class MStockAuthClient : IBrokerMarketClient
 
         _sessions.ClearToken();
         _login.Clear();
+        _sessionSignal.Bump();
         _log.LogWarning("m.Stock session cleared. Re-verify OTP for live quotes.");
     }
 
@@ -204,7 +252,37 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         }
 
         _sessions.SaveToken(token);
-        _log.LogInformation("m.Stock session stored locally (checksum {Checksum}).", checksum);
+        _sessionSignal.Bump();
+        _log.LogInformation(
+            "m.Stock session stored locally (checksum {Checksum}, token …{Fingerprint}).",
+            checksum,
+            SessionTokenFingerprint());
+    }
+
+    /// <summary>REST probe so the platform worker does not open WS on a stale on-disk token.</summary>
+    public async Task<bool> RestSessionLooksValidAsync(CancellationToken ct = default)
+    {
+        if (!HasSession)
+        {
+            return false;
+        }
+
+        var hadToken = SessionTokenFingerprint();
+        var funds = await GetFundSummaryAsync(ct);
+        if (funds is not null)
+        {
+            return true;
+        }
+
+        if (HasSession)
+        {
+            _log.LogWarning(
+                "m.Stock REST session probe failed (token …{Fingerprint}) — clearing stored token for fresh OTP.",
+                hadToken);
+            ClearSession();
+        }
+
+        return false;
     }
 
     public async Task<IReadOnlyDictionary<string, QuoteSnap>> GetOhlcAsync(CancellationToken ct) =>
@@ -323,8 +401,15 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         return snap with { TradingSymbol = matchedAlias };
     }
 
-    private const int OptionQuoteInstrumentsPerRequest = 12;
-    private static readonly TimeSpan OptionQuoteBatchGap = TimeSpan.FromMilliseconds(75);
+    private const int OptionQuoteInstrumentsPerRequest = 16;
+    private static readonly TimeSpan OptionQuoteBatchGap = TimeSpan.FromMilliseconds(45);
+    private const int OptionQuoteRateLimitRetries = 2;
+    private static long _lastQuoteRateLimitedTicks;
+
+    /// <summary>One m.Stock account per server, so the quote rate limit is process-wide.</summary>
+    public static DateTimeOffset LastQuoteRateLimitedUtc =>
+        new(Interlocked.Read(ref _lastQuoteRateLimitedTicks), TimeSpan.Zero);
+    private static readonly TimeSpan OptionQuoteRateLimitBackoff = TimeSpan.FromMilliseconds(1100);
 
     public async Task<IReadOnlyList<OptionMarketQuote>> GetOptionQuotesAsync(
         IReadOnlyList<OptionQuoteRequest> contracts,
@@ -441,16 +526,32 @@ public sealed class MStockAuthClient : IBrokerMarketClient
     private async Task<JsonElement?> FetchOptionOhlcDataAsync(IReadOnlyList<string> aliasKeys, CancellationToken ct)
     {
         var query = string.Join("&", aliasKeys.Select(key => "i=" + Uri.EscapeDataString(key)));
-        using var req = new HttpRequestMessage(HttpMethod.Get, "openapi/typea/instruments/quote/ohlc?" + query);
-        ApplyCommonHeaders(req);
-        ApplyAuth(req);
-        var root = await SendJson(req, ct);
-        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+        for (var attempt = 0; ; attempt++)
         {
-            return null;
-        }
+            using var req = new HttpRequestMessage(HttpMethod.Get, "openapi/typea/instruments/quote/ohlc?" + query);
+            ApplyCommonHeaders(req);
+            ApplyAuth(req);
+            var (root, status) = await SendJsonWithStatus(req, ct);
+            // m.Stock shares one quote rate limit across board, strategy and option calls
+            // ("Retry after 1 seconds"); dropping the batch would blank whole strike pairs.
+            if (status == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                Interlocked.Exchange(ref _lastQuoteRateLimitedTicks, DateTimeOffset.UtcNow.UtcTicks);
+            }
 
-        return data.Clone();
+            if (status == System.Net.HttpStatusCode.TooManyRequests && attempt < OptionQuoteRateLimitRetries)
+            {
+                await Task.Delay(OptionQuoteRateLimitBackoff, ct);
+                continue;
+            }
+
+            if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            return data.Clone();
+        }
     }
 
     public async Task<FundSummary?> GetFundSummaryAsync(CancellationToken ct)
@@ -545,7 +646,7 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         DateTimeOffset? toIst,
         CancellationToken ct)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist);
         var lookbackDays = interval is "day" or "week" ? 80 : interval.Contains("60") ? 20 : interval.Contains("15") ? 10 : interval.Contains("5") ? 8 : 3;
         var fromLocal = fromIst.HasValue ? TimeZoneInfo.ConvertTime(fromIst.Value, ist) : now.Date.AddDays(-lookbackDays).AddHours(9).AddMinutes(15);
@@ -560,7 +661,9 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         ApplyAuth(req);
         var root = await SendJson(req, ct);
         var candles = new List<DayCandle>();
-        if (!root.TryGetProperty("data", out var data))
+        if (!root.TryGetProperty("data", out var data)
+            || data.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || data.ValueKind != JsonValueKind.Object)
         {
             return candles;
         }
@@ -591,7 +694,12 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         return candles.OrderBy(c => c.Time).ToList();
     }
 
-    private async Task<JsonElement> SendJson(HttpRequestMessage req, CancellationToken ct)
+    private async Task<JsonElement> SendJson(HttpRequestMessage req, CancellationToken ct) =>
+        (await SendJsonWithStatus(req, ct)).Root;
+
+    private async Task<(JsonElement Root, System.Net.HttpStatusCode Status)> SendJsonWithStatus(
+        HttpRequestMessage req,
+        CancellationToken ct)
     {
         using var res = await _http.SendAsync(req, ct);
         if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized)
@@ -602,19 +710,36 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         var json = await res.Content.ReadAsStringAsync(ct);
         if (!res.IsSuccessStatusCode)
         {
-            _log.LogWarning(
-                "m.Stock HTTP {Status} for {Method} {Path}: {Body}",
-                (int)res.StatusCode,
-                req.Method,
-                req.RequestUri?.PathAndQuery ?? "?",
-                json.Length > 500 ? json[..500] + "…" : json);
+            if (json.Contains("invalid session", StringComparison.OrdinalIgnoreCase)
+                || json.Contains("Kindly logout and login again", StringComparison.OrdinalIgnoreCase))
+            {
+                _log.LogWarning(
+                    "m.Stock REST invalid session on {Path} — clearing token (OTP required).",
+                    req.RequestUri?.PathAndQuery ?? "?");
+                ClearSession();
+            }
+            else
+            {
+                _log.LogWarning(
+                    "m.Stock HTTP {Status} for {Method} {Path}: {Body}",
+                    (int)res.StatusCode,
+                    req.Method,
+                    req.RequestUri?.PathAndQuery ?? "?",
+                    json.Length > 500 ? json[..500] + "…" : json);
+            }
         }
 
         var payload = string.IsNullOrWhiteSpace(json) ? "{}" : json;
+        if (res.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            using var limited = JsonDocument.Parse("{}");
+            return (limited.RootElement.Clone(), res.StatusCode);
+        }
+
         try
         {
             using var doc = JsonDocument.Parse(payload);
-            return doc.RootElement.Clone();
+            return (doc.RootElement.Clone(), res.StatusCode);
         }
         catch (JsonException ex)
         {
@@ -626,7 +751,7 @@ public sealed class MStockAuthClient : IBrokerMarketClient
                 (int)res.StatusCode,
                 payload.Length > 500 ? payload[..500] + "…" : payload);
             using var empty = JsonDocument.Parse("{}");
-            return empty.RootElement.Clone();
+            return (empty.RootElement.Clone(), res.StatusCode);
         }
     }
 
@@ -865,6 +990,11 @@ public sealed class MStockAuthClient : IBrokerMarketClient
                 continue;
             }
 
+            if (close > 0 && UseOptionSessionClose(NseCashSession.IstNow()))
+            {
+                last = close;
+            }
+
             var liquidity = ParseLiquidity(item);
             matchedAlias = alias;
             snap = new OptionQuoteSnap(
@@ -885,6 +1015,23 @@ public sealed class MStockAuthClient : IBrokerMarketClient
         matchedAlias = string.Empty;
         snap = default!;
         return false;
+    }
+
+    /// <summary>
+    /// Off-session, m.Stock F&amp;O last_price is unreliable (can be far from the traded close),
+    /// while ohlc.close matches the last session's closing candle. Just after the bell ohlc.close
+    /// may still hold the prior session, so keep last_price until 17:00 IST on trading days.
+    /// </summary>
+    private static bool UseOptionSessionClose(DateTimeOffset nowIst)
+    {
+        if (NseCashSession.IsLiveIntradayWindow(nowIst))
+        {
+            return false;
+        }
+
+        var minutes = nowIst.Hour * 60 + nowIst.Minute;
+        var justAfterClose = minutes >= 15 * 60 + 30 && minutes < 17 * 60;
+        return !(justAfterClose && NseCashSession.IsTradingDay(nowIst.Date));
     }
 
     private static bool TryGetProp(JsonElement data, string name, out JsonElement value)

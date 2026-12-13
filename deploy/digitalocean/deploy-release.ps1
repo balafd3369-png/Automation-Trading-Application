@@ -1,4 +1,4 @@
-# Build release artifacts on a developer machine (not on the droplet).
+﻿# Build release artifacts on a developer machine (not on the droplet).
 # Upload bundle via upload-release.ps1 after preflight passes.
 
 $ErrorActionPreference = 'Stop'
@@ -30,9 +30,29 @@ if ($rc.runtimeOptions.tfm -ne 'net10.0') {
 }
 
 Push-Location $Frontend
-npm install
+npm ci
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'npm ci failed — falling back to npm install'
+    npm install
+    if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
+}
 npm run build -- --configuration=production
-Copy-Item -Recurse -Force (Join-Path $Frontend 'dist\frontend\*') (Join-Path $Out 'web')
+if ($LASTEXITCODE -ne 0) { throw 'Angular production build failed' }
+$webOut = Join-Path $Out 'web'
+if (Test-Path $webOut) { Remove-Item -Recurse -Force $webOut }
+New-Item -ItemType Directory -Force -Path $webOut | Out-Null
+$browserDist = Join-Path $Frontend 'dist\frontend\browser'
+$legacyDist = Join-Path $Frontend 'dist\frontend'
+if (Test-Path $browserDist) {
+    Copy-Item -Recurse -Force (Join-Path $browserDist '*') $webOut
+} elseif (Test-Path $legacyDist) {
+    Copy-Item -Recurse -Force (Join-Path $legacyDist '*') $webOut
+} else {
+    throw "Angular production output not found under dist/frontend"
+}
+if (-not (Test-Path (Join-Path $webOut 'index.html'))) {
+    throw "Missing index.html in deployment web root after copy"
+}
 Pop-Location
 
 $deployFiles = @(
@@ -43,6 +63,8 @@ $deployFiles = @(
     'provision-persistent-volume.sh',
     'env.template',
     'nginx-tradewithbeast.conf',
+    'nginx-http-snippet-rate-limit.conf',
+    'preflight.ps1',
     'tradewithbeast-api.service'
 )
 foreach ($name in $deployFiles) {
@@ -85,4 +107,4 @@ Copy-Item -Force $manifestPath (Join-Path $Bundle 'build-manifest.json')
 
 Write-Host "Artifacts ready: $Out"
 Write-Host "Bundle (scripts + manifest): $Bundle"
-Write-Host "Next: bash deploy/digitalocean/preflight.sh then upload-release.ps1"
+Write-Host "Next: .\deploy\digitalocean\preflight.ps1 then upload-release.ps1 -IUnderstandG3Required (after G3 on server)"

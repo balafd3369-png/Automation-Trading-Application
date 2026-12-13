@@ -90,8 +90,12 @@ public sealed class QuoteSourceResolverTests
             historyLoaded: true);
 
         var display = QuoteSourceResolver.Resolve(state, brokerHasSession: true);
-        Assert.Equal(QuoteSourceQuality.VerifiedClose, display.Quality);
-        Assert.Equal(12450m, display.Last);
+        Assert.Equal(QuoteSourceQuality.Placeholder, display.Quality);
+        Assert.Equal(0m, display.Last);
+
+        var offline = QuoteSourceResolver.Resolve(state, brokerHasSession: false);
+        Assert.Equal(QuoteSourceQuality.SeedData, offline.Quality);
+        Assert.Equal(12450m, offline.Last);
     }
 
     [Fact]

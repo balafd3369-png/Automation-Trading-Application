@@ -1,0 +1,57 @@
+{
+    "collectedAtUtc":  "2026-11-22T11:49:03.6999280Z",
+    "baseUrl":  "http://127.0.0.1:45211",
+    "metrics":  {
+                    "signalr_connections":  "0",
+                    "status":  200,
+                    "redis_hit_rate":  "1",
+                    "market_ticks_total":  "345"
+                },
+    "symbols":  {
+                    "FINNIFTY":  {
+                                     "cold":  {
+                                                  "Status":  200,
+                                                  "Age":  null,
+                                                  "Source":  null,
+                                                  "Ms":  10
+                                              },
+                                     "warm":  {
+                                                  "p50":  8,
+                                                  "p99":  9,
+                                                  "avg":  8,
+                                                  "p95":  9,
+                                                  "n":  15
+                                              }
+                                 },
+                    "BANKNIFTY":  {
+                                      "cold":  {
+                                                   "Status":  200,
+                                                   "Age":  null,
+                                                   "Source":  null,
+                                                   "Ms":  9
+                                               },
+                                      "warm":  {
+                                                   "p50":  9,
+                                                   "p99":  13,
+                                                   "avg":  9,
+                                                   "p95":  13,
+                                                   "n":  15
+                                               }
+                                  },
+                    "NIFTY":  {
+                                  "cold":  {
+                                               "Status":  200,
+                                               "Age":  null,
+                                               "Source":  null,
+                                               "Ms":  12
+                                           },
+                                  "warm":  {
+                                               "p50":  9,
+                                               "p99":  33,
+                                               "avg":  10,
+                                               "p95":  33,
+                                               "n":  15
+                                           }
+                              }
+                }
+}

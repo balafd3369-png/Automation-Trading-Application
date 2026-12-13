@@ -1,8 +1,17 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
-import { BehaviorSubject, Observable, catchError, map, of, tap } from 'rxjs';
+import {
+  BehaviorSubject,
+  Observable,
+  catchError,
+  finalize,
+  map,
+  of,
+  shareReplay,
+  tap,
+} from 'rxjs';
 
 import { AuthConfigResponse } from './user-dashboard.models';
 
@@ -36,6 +45,10 @@ export interface AuthSession {
 
 const TOKEN_KEY = 'twb-session-token';
 
+const EXPIRES_KEY = 'twb-session-expires';
+
+const USER_CACHE_KEY = 'twb-session-user';
+
 
 
 @Injectable({ providedIn: 'root' })
@@ -48,17 +61,37 @@ export class AuthService {
 
   readonly user$ = this.userSubject.asObservable();
 
+  private meInFlight: Observable<AuthUser | null> | null = null;
+
 
 
   constructor() {
 
     const token = this.token;
 
-    if (token) {
+    if (!token) {
 
-      this.refreshMe().subscribe();
+      return;
 
     }
+
+    if (this.isTokenExpired()) {
+
+      this.clearSession();
+
+      return;
+
+    }
+
+    const cached = this.loadCachedUser();
+
+    if (cached) {
+
+      this.userSubject.next(cached);
+
+    }
+
+    this.refreshMe().subscribe();
 
   }
 
@@ -82,7 +115,7 @@ export class AuthService {
 
   get isAuthenticated(): boolean {
 
-    return !!this.token && !!this.userSubject.value;
+    return !!this.token && !this.isTokenExpired() && !!this.userSubject.value;
 
   }
 
@@ -126,7 +159,21 @@ export class AuthService {
 
     }
 
+    if (this.isTokenExpired()) {
+
+      this.clearSession();
+
+      return of(false);
+
+    }
+
     if (this.userSubject.value) {
+
+      if (!this.meInFlight) {
+
+        this.refreshMe().subscribe();
+
+      }
 
       return of(true);
 
@@ -190,26 +237,62 @@ export class AuthService {
     if (user.role === 'Admin') {
       return '/admin';
     }
-    return '/market/index/NIFTY';
+    return '/market';
   }
 
 
 
   private refreshMe(): Observable<AuthUser | null> {
 
-    return this.http.get<AuthUser>('/api/auth/me').pipe(
+    const token = this.token;
 
-      tap((user) => this.userSubject.next(user)),
+    if (!token || this.isTokenExpired()) {
 
-      catchError(() => {
+      this.clearSession();
 
-        this.clearSession();
+      return of(null);
+
+    }
+
+    if (this.meInFlight) {
+
+      return this.meInFlight;
+
+    }
+
+    this.meInFlight = this.http.get<AuthUser>('/api/auth/me').pipe(
+
+      tap((user) => {
+
+        this.userSubject.next(user);
+
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+
+      }),
+
+      catchError((err: HttpErrorResponse) => {
+
+        if (err.status === 401 || err.status === 403) {
+
+          this.clearSession();
+
+        }
 
         return of(null);
 
       }),
 
+      finalize(() => {
+
+        this.meInFlight = null;
+
+      }),
+
+      shareReplay({ bufferSize: 1, refCount: false }),
+
     );
+
+    return this.meInFlight;
 
   }
 
@@ -218,6 +301,10 @@ export class AuthService {
   private persist(session: AuthSession): void {
 
     localStorage.setItem(TOKEN_KEY, session.token);
+
+    localStorage.setItem(EXPIRES_KEY, session.expiresAt);
+
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify(session.user));
 
     this.userSubject.next(session.user);
 
@@ -229,10 +316,62 @@ export class AuthService {
 
     localStorage.removeItem(TOKEN_KEY);
 
+    localStorage.removeItem(EXPIRES_KEY);
+
+    localStorage.removeItem(USER_CACHE_KEY);
+
     this.userSubject.next(null);
+
+    this.meInFlight = null;
+
+  }
+
+
+
+  private isTokenExpired(): boolean {
+
+    const raw = localStorage.getItem(EXPIRES_KEY);
+
+    if (!raw) {
+
+      return false;
+
+    }
+
+    const expires = Date.parse(raw);
+
+    if (Number.isNaN(expires)) {
+
+      return false;
+
+    }
+
+    return Date.now() >= expires;
+
+  }
+
+
+
+  private loadCachedUser(): AuthUser | null {
+
+    try {
+
+      const raw = localStorage.getItem(USER_CACHE_KEY);
+
+      if (!raw) {
+
+        return null;
+
+      }
+
+      return JSON.parse(raw) as AuthUser;
+
+    } catch {
+
+      return null;
+
+    }
 
   }
 
 }
-
-

@@ -49,6 +49,23 @@ public sealed class BrokerQuoteGateTests
     }
 
     [Fact]
+    public void FilterBrokerIntradayBars_dhanFaithful_preserves_dhan_wicks_and_gap_bars()
+    {
+        var t1 = new DateTimeOffset(2026, 10, 23, 10, 0, 0, TimeSpan.FromHours(5.5)).ToUnixTimeSeconds();
+        var t2 = new DateTimeOffset(2026, 10, 23, 10, 5, 0, TimeSpan.FromHours(5.5)).ToUnixTimeSeconds();
+        var bars = new List<ChartBar>
+        {
+            new(t1, 22480m, 22904m, 22476m, 22517m),
+            new(t2, 24800m, 24850m, 24790m, 24820m),
+        };
+
+        var clean = BrokerQuoteGate.FilterBrokerIntradayBars(bars, "5minute", dhanFaithful: true);
+        Assert.Equal(2, clean.Count);
+        Assert.Equal(22904m, clean[0].High);
+        Assert.Equal(24820m, clean[1].Close);
+    }
+
+    [Fact]
     public void Accepts_index_ltp_when_broker_today_open_is_corrupt()
     {
         if (!NseCashSession.IsLiveIntradayWindowNow())

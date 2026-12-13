@@ -1,0 +1,19 @@
+{
+    "body":  {
+                 "name":  "FINNIFTY",
+                 "candles":  [
+
+                             ],
+                 "last":  28871.2,
+                 "b2":  0,
+                 "b1":  0,
+                 "s":  0,
+                 "s1":  0,
+                 "s2":  0,
+                 "chartSource":  "Dhan"
+             },
+    "interval":  "15minute",
+    "latencyMs":  21,
+    "symbol":  "FINNIFTY",
+    "capturedAt":  "2026-11-21T22:24:10.5437915Z"
+}

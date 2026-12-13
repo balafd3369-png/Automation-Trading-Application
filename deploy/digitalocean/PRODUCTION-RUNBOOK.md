@@ -19,8 +19,8 @@ Supporting docs: [`docs/PHASE9A-DIGITALOCEAN-INFRASTRUCTURE-GUIDE.md`](../../doc
 | 7 | Install nginx, .NET **10** runtime (`aspnetcore-runtime-10.0`), certbot, ufw | Server |
 | 8 | Configure TLS (`certbot --nginx`) | Server |
 | 9 | Configure production secrets (`env.template` → `/etc/tradewithbeast/environment`, chmod 600) | Server |
-| 10 | Run `preflight.sh` on workstation | Workstation |
-| 11 | Upload bundle (`upload-release.ps1` → api, web, deploy scripts, nginx, systemd) | Workstation |
+| 10 | `deploy-release.ps1` then `preflight.ps1` (or `preflight.sh` with Git Bash) | Workstation |
+| 11 | **G3 required:** `upload-release.ps1 -IUnderstandG3Required` (runs preflight unless `-SkipPreflight`) | Workstation |
 | 12 | Execute `deploy-on-droplet.sh` | Server |
 | 13 | Verify application health (`/api/health`, deployment-readiness) | HTTPS |
 | 14 | Verify DB on volume, restart API, confirm data persists | Server |

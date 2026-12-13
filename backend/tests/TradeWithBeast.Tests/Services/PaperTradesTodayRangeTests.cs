@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
@@ -14,7 +14,7 @@ public sealed class PaperTradesTodayRangeTests : IDisposable
     public void Today_range_falls_back_to_previous_ist_session_when_current_day_empty()
     {
         var store = CreateStore();
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var sessionLocal = new DateTime(2026, 10, 30, 11, 0, 0, DateTimeKind.Unspecified);
         var opened = new DateTimeOffset(sessionLocal, ist.GetUtcOffset(sessionLocal));
         var expiry = opened.AddDays(2);

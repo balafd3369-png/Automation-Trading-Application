@@ -11,7 +11,7 @@ public sealed class ZoneBoardOptionEstimatorTests
     [Fact]
     public void Long_trade_recommends_ce_with_itm_and_otm_strikes()
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var entry = new DateTimeOffset(2026, 9, 10, 10, 0, 0, ist.GetUtcOffset(new DateTime(2026, 9, 10)));
         var exit = entry.AddHours(2);
         var trade = new ZoneBoardPattern.ZoneBoardTradeJournalEntry(

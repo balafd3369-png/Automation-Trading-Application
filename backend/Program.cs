@@ -6,7 +6,10 @@ using TradeWithBeast.Middleware;
 
 using TradeWithBeast.Models;
 
+using TradeWithBeast.RateLimiting;
+
 using TradeWithBeast.Services;
+using TradeWithBeast.Services.MarketData;
 
 
 
@@ -16,21 +19,22 @@ using TradeWithBeast.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-
-
 if (builder.Environment.IsDevelopment())
-
 {
-
     LocalEnvFileLoader.LoadIfPresent(builder.Environment.ContentRootPath);
-
+    builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
 }
 
-
-
-if (builder.Environment.IsDevelopment())
+if (args.Contains("--seed-platform-charts", StringComparer.OrdinalIgnoreCase))
 {
-    builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
+    Environment.ExitCode = await PlatformChartSeedRunner.RunAsync(builder.Configuration);
+    return;
+}
+
+if (args.Contains("--backfill-platform-history", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = await PlatformHistoryBackfillRunner.RunAsync(args, builder.Configuration);
+    return;
 }
 
 
@@ -61,11 +65,21 @@ var listenPort = int.TryParse(Environment.GetEnvironmentVariable("PORT"), out va
 
     : defaultListenPort;
 
-builder.WebHost.UseUrls($"http://0.0.0.0:{listenPort}");
+// A host-provided PORT (e.g. Render) wins unless ASPNETCORE_URLS already targets that port,
+// so the droplet's loopback-only binding (127.0.0.1:8080 behind nginx) is kept.
+var configuredUrls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS");
+var honorConfiguredUrls = !string.IsNullOrWhiteSpace(configuredUrls)
+    && (portFromEnv <= 0 || configuredUrls.Contains($":{portFromEnv}", StringComparison.Ordinal));
+
+builder.WebHost.UseUrls(honorConfiguredUrls ? configuredUrls! : $"http://0.0.0.0:{listenPort}");
 
 
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(options =>
+{
+    options.Conventions.Add(new DefaultApiRateLimitConvention());
+});
+builder.Services.AddTradeWithBeastRateLimiting(builder.Configuration, builder.Environment);
 builder.Services.AddMemoryCache();
 
 builder.Services.AddSignalR(options =>
@@ -90,9 +104,10 @@ builder.Services.AddOutputCache(options =>
 
     {
 
-        policy.Expire(TimeSpan.FromSeconds(40));
+        policy.Expire(TimeSpan.FromSeconds(90));
 
         policy.SetVaryByQuery("interval", "depth");
+        policy.SetVaryByRouteValue("name");
 
     });
 
@@ -115,6 +130,9 @@ builder.Services.AddHttpClient("mstock", client =>
 
 });
 
+builder.Services.AddHttpClient("dhan", client => client.Timeout = TimeSpan.FromSeconds(14));
+builder.Services.AddHttpClient("dhan-scrip", client => client.Timeout = TimeSpan.FromMinutes(3));
+
 
 
 builder.Services.AddSingleton<MStockSessionStore>();
@@ -123,34 +141,43 @@ builder.Services.AddSingleton<MStockSessionStore>();
 
 builder.Services.AddSingleton<MStockLoginContext>();
 
-
+builder.Services.AddSingleton<MStockSessionSignal>();
 
 builder.Services.AddSingleton<MStockAuthClient>();
 
+builder.Services.AddSingleton<DhanBrokerMarketClient>();
+builder.Services.AddSingleton<DhanOrderClient>();
 
+if (appConfig.Dhan.Enabled && appConfig.Dhan.ReplaceMStockBroker)
+{
+    builder.Services.AddSingleton<IBrokerMarketClient>(sp => sp.GetRequiredService<DhanBrokerMarketClient>());
+    builder.Services.AddSingleton<IBrokerOrderClient>(sp =>
+    {
+        var inner = sp.GetRequiredService<DhanOrderClient>();
+        var breaker = sp.GetRequiredService<BrokerCircuitBreaker>();
+        return new CircuitBreakerBrokerOrderClient(inner, breaker);
+    });
+}
+else
+{
+    builder.Services.AddSingleton<IBrokerMarketClient>(sp => sp.GetRequiredService<MStockAuthClient>());
 
-builder.Services.AddSingleton<IBrokerMarketClient>(sp => sp.GetRequiredService<MStockAuthClient>());
+    builder.Services.AddSingleton<MStockOrderClient>();
+    builder.Services.AddSingleton<IBrokerOrderClient>(sp =>
+    {
+        var inner = sp.GetRequiredService<MStockOrderClient>();
+        var breaker = sp.GetRequiredService<BrokerCircuitBreaker>();
+        return new CircuitBreakerBrokerOrderClient(inner, breaker);
+    });
+    builder.Services.AddSingleton<IMStockOrderClient>(sp => sp.GetRequiredService<MStockOrderClient>());
+}
 
-
-
-builder.Services.AddSingleton<MStockOrderClient>();
 builder.Services.AddSingleton<LiveTradingEmergencyGate>();
 builder.Services.AddSingleton(sp => new Lazy<BrokerConnectionManager>(() => sp.GetRequiredService<BrokerConnectionManager>()));
 builder.Services.AddSingleton<BrokerCircuitBreaker>();
 builder.Services.AddSingleton<TradingSafetyStore>();
 builder.Services.AddSingleton<LiveTradingExecutionSafetyService>();
 builder.Services.AddSingleton<BrokerLiveOrderSettlement>();
-
-builder.Services.AddSingleton<IBrokerOrderClient>(sp =>
-{
-    var inner = sp.GetRequiredService<MStockOrderClient>();
-    var breaker = sp.GetRequiredService<BrokerCircuitBreaker>();
-    return new CircuitBreakerBrokerOrderClient(inner, breaker);
-});
-
-
-
-builder.Services.AddSingleton<IMStockOrderClient>(sp => sp.GetRequiredService<MStockOrderClient>());
 
 
 
@@ -159,14 +186,50 @@ builder.Services.AddSingleton<BrokerConnectionManager>();
 
 
 builder.Services.AddSingleton<EquitySymbolCatalog>();
+builder.Services.AddSingleton<TradeWithBeast.Services.MarketData.NseEquityInstrumentTokenResolver>();
 
+builder.Services.AddSingleton<ZoneOhlcArchiveStore>();
 builder.Services.AddSingleton<MockMarketService>();
+builder.Services.Configure<ChartOptions>(builder.Configuration.GetSection(ChartOptions.SectionName));
+builder.Services.AddSingleton<ChartRedisConnection>();
+builder.Services.AddSingleton<ICandleStore, TimescaleCandleStore>();
+builder.Services.AddSingleton<RedisChartSeriesCache>();
+builder.Services.AddSingleton<PlatformCandlePipeline>();
+builder.Services.AddSingleton<MStockPlatformMarketDataFeed>();
+builder.Services.AddSingleton<IMarketDataFeed>(sp => sp.GetRequiredService<MStockPlatformMarketDataFeed>());
+builder.Services.AddHostedService<MarketDataWorker>();
+builder.Services.AddSingleton<LegacyCompositeChartHistoryProvider>();
+builder.Services.AddSingleton<RedisTimescaleChartHistoryProvider>();
+builder.Services.AddSingleton<PlatformChartCompletenessService>();
+builder.Services.AddSingleton<IChartHistoryProvider, ChartDataPlaneChartHistoryProvider>();
+// Permanent gap-repair infrastructure: backfill service (singleton so controller + recovery can share it)
+// and the recovery hosted service that runs startup + periodic + post-market repair automatically.
+builder.Services.AddSingleton<PlatformHistoryBackfillService>();
+builder.Services.AddSingleton<SessionDataRecoveryService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SessionDataRecoveryService>());
+builder.Services.AddHostedService<ZoneDailyVerificationHostedService>();
 builder.Services.AddSingleton<MStockMarketDataWebSocketHealth>();
+builder.Services.AddSingleton<DhanMarketDataWebSocketHealth>();
 
 
 
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MockMarketService>());
-builder.Services.AddHostedService<MStockMarketDataWebSocketService>();
+var chartHosting = builder.Configuration.GetSection(ChartOptions.SectionName).Get<ChartOptions>() ?? new ChartOptions();
+if (!(appConfig.Dhan.Enabled && appConfig.Dhan.ReplaceMStockBroker))
+{
+    // Type A allows one market-data WebSocket per session; legacy display WS must yield to MarketDataWorker.
+    if (!chartHosting.PlatformWorkerEnabled)
+    {
+        builder.Services.AddHostedService<MStockMarketDataWebSocketService>();
+    }
+}
+else if (appConfig.Dhan.Enabled)
+{
+    builder.Services.AddHostedService<DhanMarketDataWebSocketService>();
+}
+
+builder.Services.AddHostedService<DhanReferenceFeedHostedService>();
+builder.Services.AddHostedService<DhanBootstrapHostedService>();
 builder.Services.AddHostedService<OptionChartLiveHostedService>();
 
 
@@ -176,6 +239,8 @@ builder.Services.AddSingleton<ICurrentUserAccessor, CurrentUserAccessor>();
 
 
 builder.Services.AddSingleton<UserIdentityStore>();
+
+builder.Services.AddSingleton(appConfig.Security);
 
 builder.Services.AddSingleton<AuthService>();
 
@@ -265,6 +330,7 @@ builder.Services.AddSingleton<GapAnalyzerService>();
 builder.Services.AddSingleton<TrapFallFormationService>();
 
 builder.Services.AddSingleton<StrategyRecommendationEngine>();
+builder.Services.AddSingleton<StrategyRecommendationOptionBridge>();
 
 
 
@@ -300,6 +366,7 @@ builder.Services.AddSingleton<PortfolioRiskManager>();
 
 
 
+builder.Services.AddSingleton<PaperStrategySwitchStore>();
 builder.Services.AddSingleton<PaperTradingAgent>();
 
 
@@ -414,6 +481,8 @@ DeploymentStartupValidator.ValidateForStartup(
 
     appConfig.MStock,
 
+    appConfig.Dhan,
+
     appConfig.Database,
 
     appConfig.Cors,
@@ -428,7 +497,30 @@ var readiness = app.Services.GetRequiredService<DeploymentReadinessService>();
 
 DeploymentStartupValidator.LogReadinessSummary(readiness.BuildReport(), startupLogger);
 
+var chartStartup = builder.Configuration.GetSection(ChartOptions.SectionName).Get<ChartOptions>() ?? new ChartOptions();
+startupLogger.LogInformation(
+    "Chart config: DataPlane={DataPlane} PlatformWorkerEnabled={WorkerEnabled} DemoTicks={DemoTicks} PlatformEquityLiveEnabled={EquityLive} PlatformEquityLiveMaxSymbols={EquityMax}",
+    chartStartup.DataPlane,
+    chartStartup.PlatformWorkerEnabled,
+    chartStartup.PlatformWorkerDemoTicks,
+    chartStartup.PlatformEquityLiveEnabled,
+    chartStartup.PlatformEquityLiveMaxSymbols);
+if (chartStartup.PlatformWorkerEnabled && !chartStartup.IsPlatformDataPlane)
+{
+    startupLogger.LogWarning(
+        "Chart split-brain: worker is writing Redis/Timescale but chart API uses Legacy (Chart:DataPlane={DataPlane}). Set Chart:DataPlane=Platform for UI charts.",
+        chartStartup.DataPlane);
+}
 
+if (chartStartup.PlatformWorkerEnabled && !(appConfig.Dhan.Enabled && appConfig.Dhan.ReplaceMStockBroker))
+{
+    startupLogger.LogInformation(
+        "m.Stock WebSocket: MarketDataWorker only (legacy MStockMarketDataWebSocketService disabled to avoid dual-session reconnect).");
+}
+
+
+
+app.UseRouting();
 
 app.UseCors();
 
@@ -438,11 +530,17 @@ app.UseMiddleware<RequireAuthenticationMiddleware>();
 
 app.UseOutputCache();
 
+app.UseRateLimiter();
+
 
 
 app.MapControllers();
 
-app.MapHub<TradeWithBeast.Hubs.MarketChartHub>("/hubs/market-chart");
+app.MapHub<TradeWithBeast.Hubs.MarketChartHub>("/hubs/market-chart")
+    .RequireRateLimiting(RateLimitPolicyNames.SignalR);
+
+app.MapHub<TradeWithBeast.Hubs.ChartHub>("/hubs/chart")
+    .RequireRateLimiting(RateLimitPolicyNames.SignalR);
 
 
 
@@ -477,9 +575,16 @@ app.MapGet("/api/health", (
     }
 
     return Results.Ok(payload);
-});
+}).DisableRateLimiting();
 
-
+app.MapGet("/metrics", (
+    SignalRServerHealthTracker signalR,
+    MStockPlatformMarketDataFeed platformFeed) => Results.Content(
+    ChartPlatformMetrics.ExportPrometheusText(
+        signalR.ActiveConnections,
+        platformFeed.FreshnessSeconds()),
+    "text/plain; version=0.0.4; charset=utf-8"))
+    .DisableRateLimiting();
 
 app.Run();
 

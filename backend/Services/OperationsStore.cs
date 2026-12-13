@@ -176,6 +176,19 @@ public sealed class OperationsStore
         }
     }
 
+    public void MarkAllNotificationsRead()
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE operations_notifications SET read_flag=1 WHERE user_id=$user AND read_flag=0;";
+            Add(command, "$user", ActiveUserId);
+            command.ExecuteNonQuery();
+        }
+    }
+
     public void SaveJournalNotes(string tradeId, string notes)
     {
         lock (_gate)

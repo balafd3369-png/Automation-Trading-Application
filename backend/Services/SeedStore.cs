@@ -56,6 +56,9 @@ public sealed class SeedStore
             new("SENSEX", 77240m, 76110m, 76980m, 76340m, 76620m, 76290m),
             new("BANKNIFTY", 52240m, 51210m, 51980m, 51340m, 51620m, 51290m),
             new("FINNIFTY", 24840m, 24110m, 24620m, 24280m, 24450m, 24310m),
+            new("MIDCPNIFTY", 13120m, 12810m, 13050m, 12900m, 13000m, 12980m),
+            // MCX commodity — NATURALGAS (Rs/mmBtu)
+            new("NATURALGAS", 248m, 225m, 245m, 228m, 235m, 237m),
         };
 
         foreach (var name in TradeWithBeast.Broker.IndexUniverse.Equities)

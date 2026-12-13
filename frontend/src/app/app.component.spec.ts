@@ -269,7 +269,7 @@ describe('AppComponent trade details', () => {
           useValue: {
             get: (url: string) => {
               if (url.includes('/api/platform/features')) {
-                return of({ liveTradingEnabled: true, requireAuthentication: true, registrationMode: 'Open' });
+                return of({ liveTradingEnabled: true, liveTradingAllowed: true, requireAuthentication: true, registrationMode: 'Open' });
               }
               if (url.includes('/api/auth/')) {
                 return of({ user: testUser, token: 'test-session-token', expiresAt: '2099-01-01T00:00:00Z' });

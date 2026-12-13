@@ -5,6 +5,7 @@ using TradeWithBeast.Broker;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
 
+using TradeWithBeast.Tests.Broker;
 using TradeWithBeast.Tests.TestSupport;
 
 namespace TradeWithBeast.Tests.Services;
@@ -139,7 +140,7 @@ public sealed class BrokerReconciliationEngineTests
             new SystemIdentityOptions { AllowAnonymousLocalUser = true },
             NullLogger<OperationsStore>.Instance);
         var auth = connected ? CreateAuth() : CreateAuthWithoutSession();
-        var manager = new BrokerConnectionManager(auth, broker ?? new FakeReconciliationBroker());
+        var manager = BrokerConnectionTestKit.Connect(auth, broker ?? new FakeReconciliationBroker());
         return new BrokerReconciliationService(
             manager,
             history,
@@ -164,6 +165,7 @@ public sealed class BrokerReconciliationEngineTests
             new MStockOptions { ApiKey = "key", RestBaseUrl = "https://api.mstock.trade" },
             sessions,
             new MStockLoginContext(),
+            new MStockSessionSignal(),
             NullLogger<MStockAuthClient>.Instance);
     }
 
@@ -173,6 +175,7 @@ public sealed class BrokerReconciliationEngineTests
             new MStockOptions { ApiKey = "key", RestBaseUrl = "https://api.mstock.trade" },
             new MStockSessionStore(Path.Combine(Path.GetTempPath(), $"recon-empty-{Guid.NewGuid():N}.json")),
             new MStockLoginContext(),
+            new MStockSessionSignal(),
             NullLogger<MStockAuthClient>.Instance);
 
     private static PaperTradeProposal Proposal(string id, string symbol, int qty) =>

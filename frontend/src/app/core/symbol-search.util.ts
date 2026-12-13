@@ -13,11 +13,12 @@ export interface ParsedSymbolSearchQuery {
 const INDEX_ALIASES: Array<{ keys: string[]; name: string }> = [
   { keys: ['banknifty', 'bank nifty', 'bank-nifty', 'bnf'], name: 'BANKNIFTY' },
   { keys: ['finnifty', 'fin nifty', 'fin-nifty'], name: 'FINNIFTY' },
+  { keys: ['midcpnifty', 'midcp', 'mid cap', 'nifty mid select'], name: 'MIDCPNIFTY' },
   { keys: ['sensex', 'sx'], name: 'SENSEX' },
   { keys: ['nifty', 'nifty50', 'nifty 50'], name: 'NIFTY' },
 ];
 
-const DEFAULT_INDEX_ORDER = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX'];
+const DEFAULT_INDEX_ORDER = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX'];
 
 /** NSE F&O stock underlyings (aligned with backend IndexUniverse.Nifty50). */
 export const FNO_EQUITY_SYMBOLS: readonly string[] = [

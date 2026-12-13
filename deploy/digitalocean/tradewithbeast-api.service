@@ -23,6 +23,7 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 ReadWritePaths=/var/lib/tradewithbeast
+ReadWritePaths=/opt/tradewithbeast/api
 UMask=0077
 StandardOutput=journal
 StandardError=journal

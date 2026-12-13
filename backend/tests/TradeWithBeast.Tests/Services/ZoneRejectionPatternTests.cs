@@ -8,7 +8,7 @@ public sealed class ZoneRejectionPatternTests
     [Fact]
     public void Backtest_counts_b1_rejection_that_reaches_s2()
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var day = new DateTimeOffset(2026, 9, 29, 9, 15, 0, ist.GetUtcOffset(new DateTime(2026, 9, 29)));
         var b1 = 326.45m;
         var s2 = 320.00m;

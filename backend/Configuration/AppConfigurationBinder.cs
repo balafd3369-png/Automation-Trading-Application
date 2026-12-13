@@ -8,6 +8,7 @@ namespace TradeWithBeast.Configuration;
 
 public sealed class AppConfigurationBundle
 {
+    public required DhanOptions Dhan { get; init; }
     public required MStockOptions MStock { get; init; }
     public required LiveExecutionOptions LiveTrading { get; init; }
     public required TradingPlatformOptions TradingPlatform { get; init; }
@@ -35,11 +36,18 @@ public static class AppConfigurationBinder
         var broker = configuration.GetSection(BrokerOptions.Section).Get<BrokerOptions>() ?? new BrokerOptions();
         ApplyBrokerOverrides(mstock, broker);
 
+        var dhan = configuration.GetSection(DhanOptions.Section).Get<DhanOptions>() ?? new DhanOptions();
+
+        var liveTrading = configuration.GetSection(LiveExecutionOptions.Section).Get<LiveExecutionOptions>()
+            ?? new LiveExecutionOptions();
+        liveTrading.ServerAllowed = liveTrading.Enabled;
+        liveTrading.Enabled = false;
+
         var bundle = new AppConfigurationBundle
         {
+            Dhan = dhan,
             MStock = mstock,
-            LiveTrading = configuration.GetSection(LiveExecutionOptions.Section).Get<LiveExecutionOptions>()
-                ?? new LiveExecutionOptions(),
+            LiveTrading = liveTrading,
             TradingPlatform = configuration.GetSection(TradingPlatformOptions.Section).Get<TradingPlatformOptions>()
                 ?? new TradingPlatformOptions(),
             SystemIdentity = configuration.GetSection(SystemIdentityOptions.Section).Get<SystemIdentityOptions>()
@@ -134,6 +142,9 @@ public static class AppConfigurationBinder
         services.AddSingleton(bundle.Cors);
         services.AddSingleton(bundle.Infrastructure);
         services.AddSingleton(bundle.MStock);
+        services.AddSingleton(bundle.Dhan);
+        services.AddSingleton<DhanScripMaster>();
+        services.AddSingleton<DhanReferenceFeed>();
         services.AddSingleton(bundle.LiveTrading);
         services.AddSingleton(bundle.TradingPlatform);
         services.AddSingleton(bundle.SystemIdentity);

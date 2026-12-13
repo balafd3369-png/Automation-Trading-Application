@@ -12,9 +12,12 @@ namespace TradeWithBeast.Controllers;
 
 
 
+/// <summary>Real-money live agent. Admin only; disarm, exit and EOD stay available while the live switch is off.</summary>
 [ApiController]
 
 [Route("api/live-agent")]
+
+[AdminAuthorize]
 
 public sealed class LiveAgentController : ControllerBase
 
@@ -43,8 +46,6 @@ public sealed class LiveAgentController : ControllerBase
 
 
     [HttpPost("disarm")]
-
-    [LiveTradingEnabled]
 
     public IActionResult Disarm() => Ok(_live.Disarm());
 
@@ -76,8 +77,6 @@ public sealed class LiveAgentController : ControllerBase
 
     [HttpPost("exit")]
 
-    [LiveTradingEnabled]
-
     public async Task<IActionResult> Exit(
 
         [FromBody] LiveTradeActionRequest request,
@@ -90,8 +89,6 @@ public sealed class LiveAgentController : ControllerBase
 
     [HttpPost("eod")]
 
-    [LiveTradingEnabled]
-
     public async Task<IActionResult> Eod(
 
         [FromBody] LiveEodActionRequest request,
@@ -101,5 +98,4 @@ public sealed class LiveAgentController : ControllerBase
         Ok(await _live.HandleEodAsync(request.TradeId, request.Action, ct));
 
 }
-
 

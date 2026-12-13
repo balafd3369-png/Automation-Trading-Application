@@ -16,6 +16,8 @@ public sealed class TradingSafetyController : ControllerBase
     private readonly TradeHistoryStore _history;
     private readonly BrokerReconciliationService _reconciliation;
     private readonly ICurrentUserAccessor _user;
+    private readonly LiveExecutionCoordinator _live;
+    private readonly LiveExecutionOptions _liveOptions;
 
     public TradingSafetyController(
         LiveTradingExecutionSafetyService safety,
@@ -23,7 +25,9 @@ public sealed class TradingSafetyController : ControllerBase
         TradingSafetyStore store,
         TradeHistoryStore history,
         BrokerReconciliationService reconciliation,
-        ICurrentUserAccessor user)
+        ICurrentUserAccessor user,
+        LiveExecutionCoordinator live,
+        LiveExecutionOptions liveOptions)
     {
         _safety = safety;
         _breaker = breaker;
@@ -31,6 +35,35 @@ public sealed class TradingSafetyController : ControllerBase
         _history = history;
         _reconciliation = reconciliation;
         _user = user;
+        _live = live;
+        _liveOptions = liveOptions;
+    }
+
+    [HttpGet("live-trading")]
+    public IActionResult LiveTrading() =>
+        Ok(new LiveTradingToggleSnapshot(_liveOptions.ServerAllowed, _liveOptions.Enabled, ""));
+
+    [HttpPost("live-trading")]
+    public IActionResult SetLiveTrading([FromBody] LiveTradingToggleRequest body)
+    {
+        var (success, message, _) = _live.SetLiveTradingEnabled(body.Enabled);
+        var result = new LiveTradingToggleSnapshot(_liveOptions.ServerAllowed, _liveOptions.Enabled, message);
+        if (!success)
+        {
+            return BadRequest(result);
+        }
+
+        _store.AppendGateAudit(body.Enabled ? "LIVE_ENABLE" : "LIVE_DISABLE", message, _user.UserId ?? "admin");
+        return Ok(result);
+    }
+
+    [HttpPost("live-trading/kill-switch")]
+    public async Task<IActionResult> KillSwitch(CancellationToken ct)
+    {
+        var (exited, failed, snapshot) = await _live.KillSwitchAsync(ct);
+        var message = snapshot.ReconciliationStatus;
+        _store.AppendGateAudit("KILL_SWITCH", $"{exited} exited, {failed} still open", _user.UserId ?? "admin");
+        return Ok(new LiveTradingToggleSnapshot(_liveOptions.ServerAllowed, _liveOptions.Enabled, message));
     }
 
     [HttpGet("summary")]

@@ -1,4 +1,5 @@
 using TradeWithBeast.Broker;
+using TradeWithBeast.Services;
 
 namespace TradeWithBeast.Tests.Broker;
 
@@ -9,9 +10,42 @@ public sealed class OptionSymbolsTests
     {
         var expiry = new DateTime(2026, 9, 18);
         var keys = OptionSymbols.QuoteKeys("NIFTY", expiry, 23300m, "CE");
-        Assert.Equal(3, keys.Count);
         Assert.All(keys, key => Assert.StartsWith("NFO:", key, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(keys, key => key.Contains("23300CE", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void QuoteKeys_weekly_expiry_never_falls_back_to_monthly_symbol()
+    {
+        var keys = OptionSymbols.QuoteKeys("NIFTY", new DateTime(2026, 12, 15), 25900m, "CE");
+        Assert.DoesNotContain("NFO:NIFTY26DEC25900CE", keys);
+        Assert.Contains("NFO:NIFTY26D1525900CE", keys);
+    }
+
+    [Fact]
+    public void QuoteKeys_monthly_expiry_includes_monthly_symbol()
+    {
+        var keys = OptionSymbols.QuoteKeys("BANKNIFTY", new DateTime(2026, 12, 29), 64500m, "PE");
+        Assert.Contains("NFO:BANKNIFTY26DEC64500PE", keys);
+    }
+
+    [Theory]
+    [InlineData("NIFTY", 2026, 12, 12, 2026, 12, 15)]
+    [InlineData("SENSEX", 2026, 12, 12, 2026, 12, 17)]
+    [InlineData("BANKNIFTY", 2026, 12, 12, 2026, 12, 29)]
+    [InlineData("FINNIFTY", 2026, 11, 25, 2026, 12, 29)]
+    public void NextOptionExpiryOnOrAfter_follows_exchange_calendar(
+        string underlying, int y, int m, int d, int ey, int em, int ed)
+    {
+        Assert.Equal(new DateTime(ey, em, ed), IndexUniverse.NextOptionExpiryOnOrAfter(underlying, new DateTime(y, m, d)));
+    }
+
+    [Fact]
+    public void Holiday_shifted_monthly_expiry_is_still_monthly()
+    {
+        // A last-Tuesday holiday moves expiry to Monday; it still trades under the monthly symbol.
+        Assert.True(IndexUniverse.IsMonthlyOptionExpiry("NIFTY", new DateTime(2026, 12, 28)));
+        Assert.False(IndexUniverse.IsMonthlyOptionExpiry("NIFTY", new DateTime(2026, 12, 21)));
     }
 
     [Fact]
@@ -45,7 +79,7 @@ public sealed class OptionSymbolsTests
     public void ExpiryIst_sets_market_close_time()
     {
         var expiry = OptionSymbols.ExpiryIst("2026-09-18");
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(expiry, ist);
         Assert.Equal(2026, local.Year);
         Assert.Equal(9, local.Month);

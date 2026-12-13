@@ -134,6 +134,20 @@ public sealed class ChartLiveStreamService
             return;
         }
 
+        if (!NseCashSession.IsLiveIntradayWindowNow())
+        {
+            _log.LogWarning(
+                "INTRADAY-BAR-SKIP SignalR publish {Name} {Interval}: market closed.",
+                update.Name,
+                update.Interval);
+            return;
+        }
+
+        if (!IntradayBarGuard.TryValidateLiveBar(update.Bar, _log, "ChartLiveStreamService.PublishAsync", update.Name))
+        {
+            return;
+        }
+
         try
         {
             await _hub.Clients.Group(group).SendAsync(MarketChartHub.LiveEvent, update, ct);

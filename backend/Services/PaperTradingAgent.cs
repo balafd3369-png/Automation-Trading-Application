@@ -14,7 +14,7 @@ public interface IPaperProposalSource
 
 public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperProposalSource
 {
-    private static readonly TimeZoneInfo Ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static readonly TimeZoneInfo Ist = IndiaStandardTime.Zone;
     private readonly object _gate = new();
     private readonly MarketContextService _marketContext;
     private readonly BrokerConnectionManager _brokers;
@@ -27,6 +27,7 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
     private readonly Lazy<IZoneLiveAutoGateway> _zoneLive;
     private readonly TradingOptions _tradingDefaults;
     private readonly WorkerHeartbeatRegistry _workerHeartbeats;
+    private readonly PaperStrategySwitchStore _switches;
     private readonly ILogger<PaperTradingAgent> _log;
     private string? _deferZoneLiveProposalId;
     private readonly Dictionary<string, decimal> _previous = new(StringComparer.OrdinalIgnoreCase);
@@ -40,6 +41,7 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
     private PaperTradeProposal? _pending;
     private bool _running;
     private bool _userStoppedPaper;
+    private bool _waitingForBrokerPrices;
     private decimal? _availableFunds;
     private decimal? _utilizedFunds;
     private decimal _realizedPnl;
@@ -71,8 +73,10 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
         Lazy<IZoneLiveAutoGateway> zoneLive,
         TradingOptions tradingDefaults,
         WorkerHeartbeatRegistry workerHeartbeats,
+        PaperStrategySwitchStore switches,
         ILogger<PaperTradingAgent> log)
     {
+        _switches = switches;
         _marketContext = marketContext;
         _brokers = brokers;
         _history = history;
@@ -258,6 +262,32 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
         lock (_gate) return SnapshotUnsafe();
     }
 
+    public PaperStrategySwitch? SetStrategySwitch(string strategyCode, bool enabled, string actor)
+    {
+        var updated = _switches.Set(strategyCode, enabled, actor);
+        if (updated is null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (!enabled && _pending is not null
+                && _pending.Strategy.Equals(updated.StrategyCode, StringComparison.OrdinalIgnoreCase))
+            {
+                _pending = null;
+            }
+
+            AddMessageUnsafe(
+                "assistant",
+                enabled
+                    ? $"{updated.Label} switched ON for paper trading."
+                    : $"{updated.Label} switched OFF for paper trading — no new entries; open positions keep their stop-loss and target.");
+        }
+
+        return updated;
+    }
+
     public decimal AllocatedCapitalPerTrade()
     {
         lock (_gate)
@@ -322,6 +352,11 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
             }
 
             _running = true;
+            if (_marketContext.UsingDemoPrices)
+            {
+                AddMessageUnsafe("assistant", "Connect m.Stock first — paper trades are blocked while the board shows demo prices.");
+                return SnapshotUnsafe();
+            }
             if (_latestContext.Count == 0)
             {
                 AddMessageUnsafe("assistant", "Market data is still loading — try the paper trade again in a few seconds.");
@@ -330,6 +365,11 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
 
             var strategyCode = StrategyRecommendationEngine.StrategyCodeFromCatalog(
                 StrategyRecommendationEngine.MapStrategyCode(strategy));
+            if (!_switches.IsEnabled(strategyCode))
+            {
+                AddMessageUnsafe("assistant", $"{strategy} is switched OFF for paper trading. Turn it on from the Strategies page first.");
+                return SnapshotUnsafe();
+            }
 
             StrategyLiveRecommendation? feedRec = null;
             try
@@ -403,11 +443,19 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
         {
             await RefreshFundsAsync(CancellationToken.None);
             var context = await _marketContext.BuildAsync(CancellationToken.None);
+            var demoPrices = _marketContext.UsingDemoPrices;
             var now = DateTimeOffset.UtcNow;
             var nowIst = TimeZoneInfo.ConvertTime(now, Ist);
             lock (_gate)
             {
                 _latestContext = context;
+                if (demoPrices != _waitingForBrokerPrices)
+                {
+                    _waitingForBrokerPrices = demoPrices;
+                    AddMessageUnsafe("assistant", demoPrices
+                        ? "Waiting for m.Stock login — board shows demo prices, so no paper trades will open or close until live prices arrive."
+                        : "Live broker prices connected. Paper strategy scanning resumed.");
+                }
                 if (_sessionDate != nowIst.Date)
                 {
                     CloseAllUnsafe("new trading day");
@@ -429,7 +477,7 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
                         _running = true;
                     }
                 }
-                UpdatePositionsUnsafe(context, nowIst);
+                if (!demoPrices) UpdatePositionsUnsafe(context, nowIst);
                 if (_pending is not null && _pending.ExpiresAt <= now)
                 {
                     var symbol = _pending.Symbol;
@@ -437,7 +485,7 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
                     AddMessageUnsafe("assistant", $"{symbol} proposal expired.");
                 }
                 ApplySessionLimitsUnsafe(nowIst);
-                if (_running && _config is not null && _pending is null
+                if (_running && !demoPrices && _config is not null && _pending is null
                     && now - _lastDecisionScan >= TimeSpan.FromSeconds(5))
                 {
                     try
@@ -452,7 +500,7 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
                     ScanEntriesUnsafe(context, now);
                     _lastDecisionScan = now;
                 }
-                if (_running && _config?.AutoAdmitTrades == true && _pending is null
+                if (_running && !demoPrices && _config?.AutoAdmitTrades == true && _pending is null
                     && now - _lastCatalogAutoAdmit >= TimeSpan.FromSeconds(8))
                 {
                     AutoAdmitCatalogStrategiesUnsafe(context, now);
@@ -574,6 +622,10 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
 
             var strategyCode = StrategyRecommendationEngine.StrategyCodeFromCatalog(
                 StrategyRecommendationEngine.MapStrategyCode(rec.StrategyId));
+            if (!_switches.IsEnabled(strategyCode))
+            {
+                continue;
+            }
 
             if (HasOpenPaperSetup(strategyCode, rec.Symbol))
             {
@@ -662,6 +714,7 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
             RememberDecisionUnsafe(decision);
             _history.SaveDecision(decision);
             if (!assessment.Accepted) continue;
+            if (!_switches.IsEnabled(candidate.Strategy)) continue;
             if (IsUniverseUnderlying(candidate.Underlying))
             {
                 MaybeNotifySignalUnsafe(candidate, assessment, now);
@@ -1079,7 +1132,10 @@ public sealed class PaperTradingAgent : IHostedService, IDisposable, IPaperPropo
         return new(
             true,
             _running,
-            _pending is not null ? "AWAITING CONFIRMATION" : _running ? "SCANNING STRATEGIES" : "STOPPED",
+            _pending is not null ? "AWAITING CONFIRMATION"
+                : !_running ? "STOPPED"
+                : _waitingForBrokerPrices ? "WAITING FOR BROKER PRICES"
+                : "SCANNING STRATEGIES",
             _availableFunds,
             _utilizedFunds,
             _config,

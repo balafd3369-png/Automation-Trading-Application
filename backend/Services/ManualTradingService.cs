@@ -299,7 +299,7 @@ public sealed class ManualTradingService
     {
         if (!_liveOptions.Enabled)
         {
-            return (false, "Live trading is disabled in configuration.", null);
+            return (false, "Live trading is switched off. Turn it on from the dashboard first.", null);
         }
 
         if (!_brokers.HasSession)

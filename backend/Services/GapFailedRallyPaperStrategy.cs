@@ -1,4 +1,4 @@
-﻿using TradeWithBeast.Broker;
+using TradeWithBeast.Broker;
 using TradeWithBeast.Models;
 
 namespace TradeWithBeast.Services;
@@ -11,7 +11,7 @@ public sealed class GapFailedRallyPaperStrategy(
         IReadOnlyList<MarketContextSnapshot> context,
         IReadOnlyDictionary<string, decimal> previous)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var istDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist).DateTime);
         var featured = benchmarks.Snapshot.FeaturedClue;
         var universeWin = featured?.TradeWinRatePercent ?? 0m;

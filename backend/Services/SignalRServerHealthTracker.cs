@@ -15,6 +15,17 @@ public sealed class SignalRServerHealthTracker
     private DateTimeOffset? _lastHubActivityAt;
     private string? _lastError;
 
+    public int ActiveConnections
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _activeConnections;
+            }
+        }
+    }
+
     public void RecordConnected()
     {
         lock (_gate)

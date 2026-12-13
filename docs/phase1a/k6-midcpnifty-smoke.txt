@@ -1,0 +1,5 @@
+Phase 1A k6 smoke — MIDCPNIFTY @ 10 VU, 30s
+chart_load_ms p(95)=2ms
+http_req_failed: 0% (threshold pass)
+Command: k6 run -e SYMBOL=MIDCPNIFTY -e VUS=10 tests/perf/chart-load.js
+Recorded: 2026-11-22 (Agent B)

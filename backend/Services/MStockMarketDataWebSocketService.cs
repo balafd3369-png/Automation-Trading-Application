@@ -16,17 +16,20 @@ public sealed class MStockMarketDataWebSocketService : BackgroundService
     private readonly MStockAuthClient _auth;
     private readonly MockMarketService _market;
     private readonly MStockMarketDataWebSocketHealth _health;
+    private readonly DhanReferenceFeed _dhan;
     private readonly ILogger<MStockMarketDataWebSocketService> _log;
 
     public MStockMarketDataWebSocketService(
         MStockAuthClient auth,
         MockMarketService market,
         MStockMarketDataWebSocketHealth health,
+        DhanReferenceFeed dhan,
         ILogger<MStockMarketDataWebSocketService> log)
     {
         _auth = auth;
         _market = market;
         _health = health;
+        _dhan = dhan;
         _log = log;
     }
 
@@ -34,6 +37,13 @@ public sealed class MStockMarketDataWebSocketService : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (_dhan.PreferDhanForDisplay && _dhan.IsActive)
+            {
+                _health.Clear();
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                continue;
+            }
+
             if (!_auth.HasSession || !NseCashSession.IsLiveIntradayWindowNow())
             {
                 _health.Clear();
@@ -70,6 +80,14 @@ public sealed class MStockMarketDataWebSocketService : BackgroundService
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
         await socket.ConnectAsync(uri, ct);
         _log.LogInformation("m.Stock market WebSocket connected.");
+
+        if (!_auth.TryGetWebSocketLoginMessage(out var loginMessage))
+        {
+            _log.LogWarning("m.Stock market WebSocket missing token for LOGIN frame.");
+            return;
+        }
+
+        await SendTextAsync(socket, loginMessage, ct);
 
         await SendJsonAsync(socket, new { a = "mode", v = new[] { "quote" } }, ct);
         var tokens = _market.GetWebSocketInstrumentTokens();
@@ -162,6 +180,12 @@ public sealed class MStockMarketDataWebSocketService : BackgroundService
     {
         var json = JsonSerializer.Serialize(payload);
         var bytes = Encoding.UTF8.GetBytes(json);
+        await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+    }
+
+    private static async Task SendTextAsync(ClientWebSocket socket, string text, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
         await socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
     }
 }

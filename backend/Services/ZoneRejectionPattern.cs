@@ -30,7 +30,7 @@ public static class ZoneRejectionPattern
             return new(symbol, B1RejectionToS2, 0, 0, 0, 0, 0, 0);
         }
 
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var wins = 0;
         var losses = 0;
         decimal rewardSum = 0;

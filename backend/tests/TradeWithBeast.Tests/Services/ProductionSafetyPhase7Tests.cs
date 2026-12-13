@@ -4,6 +4,7 @@ using TradeWithBeast.Broker;
 using TradeWithBeast.Configuration;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
+using TradeWithBeast.Tests.Broker;
 
 namespace TradeWithBeast.Tests.Services;
 
@@ -86,7 +87,7 @@ public sealed class ProductionSafetyPhase7Tests
             new SystemIdentityOptions(),
             NullLogger<OperationsStore>.Instance);
         var heartbeats = new WorkerHeartbeatRegistry(new SystemMonitoringOptions());
-        var brokers = new BrokerConnectionManager(new StubMarketClient(), new StubOrderClient());
+        var brokers = BrokerConnectionTestKit.Connect(new StubMarketClient(), new StubOrderClient());
         var recon = new BrokerReconciliationService(
             brokers,
             history,

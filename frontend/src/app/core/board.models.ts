@@ -39,6 +39,10 @@ export interface SymbolSnapshot {
   previousClose: number;
   /** False when m.Stock is connected but this symbol still has demo seed / unmapped quote. */
   quoteVerified?: boolean;
+  /** False when B1/B2/S1/S2 inputs failed verification (do not trade zones). */
+  zonesVerified?: boolean;
+  zoneSource?: string;
+  zoneOracleSymbol?: string;
   quoteQuality?: QuoteSourceQuality;
   /** When the displayed <c>last</c> was valid (live tick time or session close). ISO-8601 UTC. */
   quoteTimestamp?: string | null;
@@ -60,6 +64,8 @@ export interface ChartBar {
   volume?: number | null;
 }
 
+export type ChartSource = 'MStock' | 'Dhan' | 'Synthetic' | 'Platform';
+
 export interface ChartLiveUpdate {
   name: string;
   interval: string;
@@ -71,6 +77,8 @@ export interface ChartLiveUpdate {
   s1: number;
   s2: number;
   serverTime: string;
+  chartSource?: ChartSource;
+  formingPatchOnly?: boolean;
 }
 
 export interface ChartHistoryBeforeMeta {
@@ -91,6 +99,7 @@ export interface ChartResponse {
   s: number;
   s1: number;
   s2: number;
+  chartSource?: ChartSource;
   historyBefore?: ChartHistoryBeforeMeta | null;
 }
 
@@ -290,7 +299,7 @@ export interface MarketRegime {
   evidence: string[];
 }
 
-export type TradeHistoryRange = 'today' | '1w' | '1m';
+export type TradeHistoryRange = 'today' | '1w' | '1m' | '3m';
 
 export interface TradeHistoryItem {
   id: string;
@@ -499,6 +508,21 @@ export interface LiveExecutionSnapshot {
   eodPrompts: LiveEodPrompt[];
   reconciliationStatus: string;
   updatedAt: string;
+}
+
+export interface LiveTradingToggleSnapshot {
+  serverAllowed: boolean;
+  enabled: boolean;
+  message: string;
+}
+
+export interface PaperStrategySwitch {
+  strategyCode: string;
+  label: string;
+  universe: string;
+  enabled: boolean;
+  changedUtc: string | null;
+  changedBy: string | null;
 }
 
 export const STOCK_B1_REJECTION_STRATEGY = 'STOCK_B1_REJECTION_TO_S2';

@@ -13,7 +13,7 @@ public sealed class TenAmIntradayStrategy(
         IReadOnlyList<MarketContextSnapshot> context,
         IReadOnlyDictionary<string, decimal> previous)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var istDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist).DateTime);
         var now = DateTimeOffset.UtcNow;
         var board = market.Snapshot();
@@ -249,7 +249,7 @@ public sealed class TenAmIntradayStrategy(
 
     private static decimal ResolveDayOpenFromChart(ChartResponse chart)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist).DateTime);
         var first = chart.Candles
             .Where(b => DateOnly.FromDateTime(

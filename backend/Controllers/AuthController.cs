@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using TradeWithBeast.Authorization;
+using TradeWithBeast.Broker;
+using TradeWithBeast.RateLimiting;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
 
@@ -14,17 +17,20 @@ public sealed class AuthController : ControllerBase
     private readonly UserIdentityStore _users;
 
     private readonly SystemIdentityOptions _identity;
+    private readonly BrokerConnectionManager _brokers;
 
     public AuthController(
         AuthService auth,
         ICurrentUserAccessor current,
         UserIdentityStore users,
-        SystemIdentityOptions identity)
+        SystemIdentityOptions identity,
+        BrokerConnectionManager brokers)
     {
         _auth = auth;
         _current = current;
         _users = users;
         _identity = identity;
+        _brokers = brokers;
     }
 
     [HttpGet("config")]
@@ -37,6 +43,7 @@ public sealed class AuthController : ControllerBase
         });
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicyNames.Auth)]
     public IActionResult Register([FromBody] AuthRegisterRequest request)
     {
         var mode = _identity.RegistrationMode?.Trim() ?? RegistrationModes.Open;
@@ -60,6 +67,7 @@ public sealed class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimitPolicyNames.Auth)]
     public IActionResult Login([FromBody] AuthLoginRequest request)
     {
         var (success, message, session) = _auth.Login(request, HttpContext.Connection.RemoteIpAddress?.ToString());
@@ -77,7 +85,13 @@ public sealed class AuthController : ControllerBase
     {
         var token = HttpContext.Items["SessionToken"] as string;
         _auth.Logout(token);
-        return Ok(new { status = "logged_out" });
+        _brokers.ClearActiveSession();
+        return Ok(new
+        {
+            status = "logged_out",
+            brokerDisconnected = true,
+            message = "Signed out. m.Stock session cleared — log in and OTP again for live data.",
+        });
     }
 
     [HttpPost("change-password")]

@@ -8,7 +8,7 @@ import {
   inject,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Subscription, forkJoin, interval, startWith, switchMap } from 'rxjs';
+import { Subscription, catchError, forkJoin, interval, of, startWith, switchMap } from 'rxjs';
 import { stashMarketSymbolPick } from '../core/app-navigation.util';
 import { GAP_PLAYBOOK_ROLLOUT } from '../core/gap-strategy.util';
 import { BoardService } from '../core/board.service';
@@ -37,7 +37,7 @@ import {
   saveAnalyzerAlertSettings,
 } from '../core/zone-analyzer-alerts.util';
 
-type KindTab = 'stocks' | 'indices' | 'all';
+type KindTab = 'stocks' | 'indices' | 'all' | 'options' | 'futures';
 type ViewMode = 'screener' | 'analyzer';
 
 interface ZoneColumn {
@@ -45,16 +45,37 @@ interface ZoneColumn {
   title: string;
   hint: string;
   tone: 'up' | 'mid' | 'down';
+  identity: string;
 }
 
 const ZONE_COLUMNS: ZoneColumn[] = [
-  { key: 'aboveB2', title: 'Above B2', hint: 'Strongest open · gap-up scenario', tone: 'up' },
-  { key: 'aboveB1', title: 'Above B1', hint: 'Bullish open · below B2 resistance', tone: 'up' },
-  { key: 'betweenS1B1', title: 'Between S1 & B1', hint: 'Neutral · inside value zone', tone: 'mid' },
-  { key: 'betweenS1S2', title: 'Between S1 & S2', hint: 'Sell-band open · watch S2', tone: 'down' },
-  { key: 'belowS1', title: 'Below S1', hint: 'Weak open · may target S2', tone: 'down' },
-  { key: 'belowS2', title: 'Below S2', hint: 'Deepest open · crash / gap-down', tone: 'down' },
+  { key: 'aboveB2', title: 'Above B2', hint: 'Strongest open · gap-up scenario', tone: 'up', identity: 'b2' },
+  { key: 'aboveB1', title: 'Above B1', hint: 'Bullish open · below B2 resistance', tone: 'up', identity: 'b1' },
+  {
+    key: 'betweenS1B1',
+    title: 'Between S1 & B1',
+    hint: 'Neutral · inside value zone',
+    tone: 'mid',
+    identity: 'neutral',
+  },
+  {
+    key: 'betweenS1S2',
+    title: 'Between S1 & S2',
+    hint: 'Sell-band open · watch S2',
+    tone: 'down',
+    identity: 's1s2',
+  },
+  { key: 'belowS1', title: 'Below S1', hint: 'Weak open · may target S2', tone: 'down', identity: 's1' },
+  { key: 'belowS2', title: 'Below S2', hint: 'Deepest open · gap-down', tone: 'down', identity: 's2' },
 ];
+
+const MARKET_INDEX_TICKERS = [
+  { label: 'NIFTY', match: 'NIFTY' },
+  { label: 'BANKNIFTY', match: 'BANKNIFTY' },
+  { label: 'FINNIFTY', match: 'FINNIFTY' },
+  { label: 'MIDCAP', match: 'MIDCP' },
+  { label: 'VIX', match: 'VIX' },
+] as const;
 
 @Component({
   selector: 'app-select-stock',
@@ -73,7 +94,11 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
 
   viewMode: ViewMode = 'screener';
   data: OpenVsZonesBoardResponse | null = null;
+  /** Lightweight analyzer payload for screener side rail (top opportunities). */
+  screenerAnalyzer: ZoneStockAnalyzerResponse | null = null;
   analyzer: ZoneStockAnalyzerResponse | null = null;
+  activeBandKey: OpenVsZoneBandKey = 'aboveB2';
+  selectedScreenerRow: OpenVsZonesRow | null = null;
   reversal: ReversalScanResponse | null = null;
   trapFall: TrapFallFormationResponse | null = null;
   gapAnalyzer: GapAnalyzerResponse | null = null;
@@ -114,7 +139,10 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
                 gapAnalyzer: this.board.gapAnalyzer(),
                 trapFall: this.board.trapFallForming(),
               })
-            : this.board.openVsZones(),
+            : forkJoin({
+                zones: this.board.openVsZones(),
+                analyzer: this.board.zoneAnalyzer().pipe(catchError(() => of(null))),
+              }),
         ),
       )
       .subscribe({
@@ -137,12 +165,19 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
             };
             this.queueWinRatePrefetch(bundle.analyzer);
             this.data = null;
+            this.screenerAnalyzer = null;
           } else {
-            this.data = payload as OpenVsZonesBoardResponse;
+            const bundle = payload as {
+              zones: OpenVsZonesBoardResponse;
+              analyzer: ZoneStockAnalyzerResponse | null;
+            };
+            this.data = bundle.zones;
+            this.screenerAnalyzer = bundle.analyzer;
             this.analyzer = null;
             this.reversal = null;
             this.trapFall = null;
             this.gapAnalyzer = null;
+            this.ensureScreenerSelection();
           }
           this.error = '';
           this.cdr.markForCheck();
@@ -286,7 +321,9 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
     this.viewMode = mode;
     this.error = '';
     this.data = null;
+    this.screenerAnalyzer = null;
     this.analyzer = null;
+    this.selectedScreenerRow = null;
     this.reversal = null;
     this.gapAnalyzer = null;
     this.expandedKey = null;
@@ -295,8 +332,188 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
   }
 
   setKind(kind: KindTab): void {
+    if (kind === 'options' || kind === 'futures') {
+      return;
+    }
     this.kind = kind;
+    this.ensureScreenerSelection();
     this.cdr.markForCheck();
+  }
+
+  setActiveBand(key: OpenVsZoneBandKey): void {
+    this.activeBandKey = key;
+    this.ensureScreenerSelection();
+    this.cdr.markForCheck();
+  }
+
+  selectScreenerRow(row: OpenVsZonesRow, event?: Event): void {
+    event?.stopPropagation();
+    this.selectedScreenerRow = row;
+    this.cdr.markForCheck();
+  }
+
+  isScreenerRowSelected(row: OpenVsZonesRow): boolean {
+    return this.selectedScreenerRow?.name === row.name;
+  }
+
+  trackScreenerRow(_index: number, row: OpenVsZonesRow): string {
+    return row.name;
+  }
+
+  private ensureScreenerSelection(): void {
+    const rows = this.rowsForColumn(this.activeBandKey);
+    if (!rows.length) {
+      this.selectedScreenerRow = null;
+      return;
+    }
+    if (!this.selectedScreenerRow || !rows.some((r) => r.name === this.selectedScreenerRow!.name)) {
+      this.selectedScreenerRow = rows[0];
+    }
+  }
+
+  rowsForActiveBand(): OpenVsZonesRow[] {
+    return this.rowsForColumn(this.activeBandKey);
+  }
+
+  columnForKey(key: OpenVsZoneBandKey): ZoneColumn | undefined {
+    return this.columns.find((c) => c.key === key);
+  }
+
+  marketIndexCards(): { label: string; row: OpenVsZonesRow | null }[] {
+    if (!this.data) {
+      return MARKET_INDEX_TICKERS.map((t) => ({ label: t.label, row: null }));
+    }
+    return MARKET_INDEX_TICKERS.map((t) => ({
+      label: t.label,
+      row: this.findIndexRow(t.match),
+    }));
+  }
+
+  private findIndexRow(match: string): OpenVsZonesRow | null {
+    const u = match.toUpperCase();
+    return (
+      this.data!.indices.find((r) => {
+        const n = r.name.toUpperCase();
+        return n === u || n.includes(u);
+      }) ?? null
+    );
+  }
+
+  summaryStats(): {
+    total: number;
+    buying: number;
+    selling: number;
+    neutral: number;
+    breakouts: number;
+  } {
+    const list = this.screenerList();
+    let buying = 0;
+    let selling = 0;
+    let neutral = 0;
+    let breakouts = 0;
+    for (const row of list) {
+      const mark = (row.mark ?? '').toLowerCase();
+      if (mark === 'buying') {
+        buying++;
+      } else if (mark === 'selling') {
+        selling++;
+      } else {
+        neutral++;
+      }
+      if (row.openBandKey === 'aboveB2' || row.openAboveB2) {
+        breakouts++;
+      }
+    }
+    return { total: list.length, buying, selling, neutral, breakouts };
+  }
+
+  changePercent(row: OpenVsZonesRow): number | null {
+    if (!row.todayOpen) {
+      return null;
+    }
+    return ((row.last - row.todayOpen) / row.todayOpen) * 100;
+  }
+
+  signalBadge(row: OpenVsZonesRow): string {
+    const mark = (row.mark ?? '').toLowerCase();
+    if (mark === 'buying') {
+      return 'BUY';
+    }
+    if (mark === 'selling') {
+      return 'SELL';
+    }
+    if (row.tightRange) {
+      return 'RANGE';
+    }
+    if (row.openBandKey === 'aboveB2') {
+      return 'BREAKOUT';
+    }
+    return 'NEUTRAL';
+  }
+
+  signalBadgeClass(row: OpenVsZonesRow): string {
+    return `sig-${this.signalBadge(row).toLowerCase()}`;
+  }
+
+  starCountFor(row: OpenVsZonesRow): number {
+    const ar = this.analyzerRowForScreener(row.name);
+    if (!ar) {
+      return 0;
+    }
+    return this.starCountFromScore(ar.qualityScore);
+  }
+
+  starCountFromScore(score: number): number {
+    if (score >= 92) {
+      return 5;
+    }
+    if (score >= 84) {
+      return 4;
+    }
+    if (score >= 75) {
+      return 3;
+    }
+    if (score >= 65) {
+      return 2;
+    }
+    if (score >= 55) {
+      return 1;
+    }
+    return 0;
+  }
+
+  analyzerRowForScreener(name: string): ZoneStockAnalyzerRow | null {
+    if (!this.screenerAnalyzer) {
+      return null;
+    }
+    const u = name.toUpperCase();
+    const all = [...this.screenerAnalyzer.buy, ...this.screenerAnalyzer.sell, ...this.screenerAnalyzer.watch];
+    return all.find((r) => r.name.toUpperCase() === u) ?? null;
+  }
+
+  topMoversScreener(): OpenVsZonesRow[] {
+    return [...this.screenerList()]
+      .sort((a, b) => Math.abs(this.openDelta(b)) - Math.abs(this.openDelta(a)))
+      .slice(0, 8);
+  }
+
+  sparklinePath(row: OpenVsZonesRow): string {
+    const o = row.todayOpen;
+    const l = row.last;
+    const mid = (o + l) / 2;
+    const pts = [o, mid, l, (o + l + mid) / 3, l];
+    const min = Math.min(...pts);
+    const max = Math.max(...pts);
+    const span = max - min || 1;
+    const w = 56;
+    const h = 22;
+    return pts
+      .map((v, i) => {
+        const x = (i / (pts.length - 1)) * w;
+        const y = h - ((v - min) / span) * h;
+        return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
   }
 
   private bandKey(row: OpenVsZonesRow): OpenVsZoneBandKey {
@@ -339,6 +556,9 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
     }
     if (this.kind === 'stocks') {
       return this.data.stocks;
+    }
+    if (this.kind === 'options' || this.kind === 'futures') {
+      return [];
     }
     return [...this.data.indices, ...this.data.stocks];
   }
@@ -691,7 +911,11 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
   }
 
   openChartFromOpenVs(row: OpenVsZonesRow): void {
-    stashMarketSymbolPick(row.name);
+    this.openChartBySymbol(row.name);
+  }
+
+  openChartBySymbol(name: string): void {
+    stashMarketSymbolPick(name);
     void this.router.navigateByUrl('/market');
   }
 
@@ -738,6 +962,7 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
 
   onSearchInput(event: Event): void {
     this.query = (event.target as HTMLInputElement).value;
+    this.ensureScreenerSelection();
     this.cdr.markForCheck();
   }
 }

@@ -1,0 +1,418 @@
+{
+    "checkpoint":  "dry-run",
+    "rows":  [
+                 {
+                     "symbol":  "NIFTY",
+                     "boardLast":  25180,
+                     "todayOpen":  25929.15,
+                     "zonesVerified":  true,
+                     "zoneSource":  "dhan-daily",
+                     "zoneFail":  null,
+                     "b2":  25661.53,
+                     "b1":  25868.95,
+                     "s":  25694.37,
+                     "s1":  25637.18,
+                     "s2":  25225.0,
+                     "chartSource":  "",
+                     "first5mOpen":  null,
+                     "first5mTime":  null,
+                     "last5mClose":  0,
+                     "chartLast":  0,
+                     "priceParity":  "FAIL",
+                     "completeness":  "FAIL",
+                     "compDetail":  "0/75 Fail",
+                     "compPct":  0,
+                     "chart":  "FAIL",
+                     "zones":  "FAIL",
+                     "overall":  "FAIL"
+                 },
+                 {
+                     "symbol":  "BANKNIFTY",
+                     "boardLast":  51290,
+                     "todayOpen":  65012.05,
+                     "zonesVerified":  false,
+                     "zoneSource":  "",
+                     "zoneFail":  "today-open-off-scale",
+                     "b2":  0,
+                     "b1":  0,
+                     "s":  0,
+                     "s1":  0,
+                     "s2":  0,
+                     "chartSource":  "",
+                     "first5mOpen":  null,
+                     "first5mTime":  null,
+                     "last5mClose":  0,
+                     "chartLast":  0,
+                     "priceParity":  "FAIL",
+                     "completeness":  "FAIL",
+                     "compDetail":  "0/75 Fail",
+                     "compPct":  0,
+                     "chart":  "FAIL",
+                     "zones":  "FAIL",
+                     "overall":  "FAIL"
+                 }
+             ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  2,
+                    "warn":  0
+                },
+    "zoneFailures":  [
+                         {
+                             "name":  "NIFTY",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BANKNIFTY",
+                             "issue":  "zonesVerified=false",
+                             "reason":  "today-open-off-scale"
+                         },
+                         {
+                             "name":  "RELIANCE",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TCS",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "INFY",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HDFCBANK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ICICIBANK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SBIN",
+                             "issue":  "zonesVerified=false",
+                             "reason":  "today-open-off-scale"
+                         },
+                         {
+                             "name":  "ITC",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BHARTIARTL",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SENSEX",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "FINNIFTY",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ADANIENT",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ADANIPORTS",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "APOLLOHOSP",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ASIANPAINT",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "AUBANK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "AXISBANK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BAJAJ-AUTO",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BAJAJFINSV",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BAJFINANCE",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BANKBARODA",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BEL",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "BPCL",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "CANBK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "CHOLAFIN",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "CIPLA",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "COALINDIA",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "DRREDDY",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "EICHERMOT",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "FEDERALBNK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "GRASIM",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HCLTECH",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HDFCAMC",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HDFCLIFE",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HEROMOTOCO",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HINDALCO",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "HINDUNILVR",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ICICIGI",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ICICIPRULI",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "IDFCFIRSTB",
+                             "issue":  "missing-ohlc",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "INDUSINDBK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "JIOFIN",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "JSWSTEEL",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "KOTAKBANK",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "LICHSGFIN",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "LT",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "M\u0026M",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "MARUTI",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "MUTHOOTFIN",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "NESTLEIND",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "NTPC",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ONGC",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "PFC",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "PNB",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "POWERGRID",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "RECLTD",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SBICARD",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SBILIFE",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SHRIRAMFIN",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SUNPHARMA",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TATACONSUM",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TATAMOTORS",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TATASTEEL",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TECHM",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TITAN",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "TRENT",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "ULTRACEMCO",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "WIPRO",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "MIDCPNIFTY",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         }
+                     ],
+    "zoneHealth":  {
+                       "verified":  68,
+                       "oracleHealthy":  true,
+                       "failed":  2
+                   },
+    "capturedAtUtc":  "2026-11-23T16:06:52.7485092Z"
+}

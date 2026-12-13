@@ -33,48 +33,37 @@ public static class ZoneStrategyRollout
     ];
 
     /// <summary>
-    /// Paper auto-execute gates from ~90d index backtest (Oct 2026). Re-run backtest and update when promoting strategies.
+    /// Paper auto-execute gates. All zone patterns run paper auto on every zone index (Dec 2026, owner request)
+    /// so S2 bounce and BANKNIFTY/FINNIFTY S1 break build a paper track record.
     /// </summary>
-    private static string PhaseFor(string pattern, string index)
-    {
-        if (pattern == ZoneBoardPattern.B1BreakLong)
-        {
-            return index switch
-            {
-                "BANKNIFTY" or "FINNIFTY" or "SENSEX" => PhasePaperAuto,
-                "NIFTY" => PhasePaperAuto,
-                _ => PhaseMonitor,
-            };
-        }
+    private static string PhaseFor(string pattern, string index) =>
+        ZoneBoardLiveScope.IsZoneCsvStrategy(pattern) && ZoneBoardLiveScope.IsZoneIndex(index)
+            ? PhasePaperAuto
+            : PhaseMonitor;
 
-        if (pattern == ZoneBoardPattern.S1BreakShort)
+    /// <summary>
+    /// Live zone auto stays on the original 90d-backtest-qualified set; paper-only promotions must prove themselves first.
+    /// </summary>
+    private static bool BacktestQualifiedForLive(string pattern, string index) =>
+        pattern switch
         {
-            return index switch
-            {
-                "NIFTY" or "SENSEX" => PhasePaperAuto,
-                "BANKNIFTY" or "FINNIFTY" => PhaseMonitor,
-                _ => PhaseMonitor,
-            };
-        }
-
-        if (pattern == ZoneBoardPattern.S2BounceLong)
-        {
-            return PhaseMonitor;
-        }
-
-        return PhaseMonitor;
-    }
+            ZoneBoardPattern.B1BreakLong => index is "NIFTY" or "BANKNIFTY" or "FINNIFTY" or "SENSEX",
+            ZoneBoardPattern.S1BreakShort => index is "NIFTY" or "SENSEX",
+            _ => false,
+        };
 
     private static string ReasonFor(string pattern, string index, string phase)
     {
-        if (phase == PhasePaperAuto)
+        if (phase != PhasePaperAuto)
         {
-            return "90d backtest: win rate and samples meet threshold; paper auto-admit enabled.";
+            return "Monitor phase: log decisions, no auto entry until promoted.";
         }
 
-        if (pattern == ZoneBoardPattern.S2BounceLong)
+        if (!BacktestQualifiedForLive(pattern, index))
         {
-            return "90d backtest: too few setups; monitor signals only until more data.";
+            return pattern == ZoneBoardPattern.S2BounceLong
+                ? "Paper auto enabled to build a track record (90d backtest had too few setups); live auto stays off."
+                : "Paper auto enabled to build a track record (90d backtest was weak); live auto stays off.";
         }
 
         if (pattern == ZoneBoardPattern.B1BreakLong && index == "NIFTY")
@@ -82,13 +71,11 @@ public static class ZoneStrategyRollout
             return "B1 break with board breadth gate (buying≥5, ratio≥1.25); paper auto enabled.";
         }
 
-        if (pattern == ZoneBoardPattern.S1BreakShort && (index == "BANKNIFTY" || index == "FINNIFTY"))
-        {
-            return "90d backtest: weak or mixed points P&L; monitor before auto.";
-        }
-
-        return "Monitor phase: log decisions, no auto entry until promoted.";
+        return "90d backtest: win rate and samples meet threshold; paper auto-admit enabled.";
     }
+
+    public static bool AllowLiveAutoExecute(string strategyCode, string underlying) =>
+        BacktestQualifiedForLive(strategyCode, underlying.ToUpperInvariant());
 
     public static string GetPhase(string strategyCode, string index) =>
         PhaseFor(strategyCode, index.ToUpperInvariant());
@@ -126,7 +113,7 @@ public static class ZoneStrategyRollout
         }
 
         return new(
-            "2026-10-zone-90d-v1",
+            "2026-12-zone-paper-all-v2",
             90,
             ZoneBoardPattern.MinWinRateToRecommend,
             ZoneBoardPattern.MinBacktestSamples,

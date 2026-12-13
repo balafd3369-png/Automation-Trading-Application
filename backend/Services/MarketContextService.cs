@@ -17,6 +17,8 @@ public sealed class MarketContextService
         _broker = broker;
     }
 
+    public bool UsingDemoPrices => _market.UsingDemoPrices;
+
     public async Task<IReadOnlyList<MarketContextSnapshot>> BuildAsync(CancellationToken ct)
     {
         var board = _market.Snapshot();
@@ -138,17 +140,14 @@ public sealed class MarketContextService
 
     public static DateTimeOffset NextWeeklyExpiry(string underlying, DateTimeOffset now)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(now, ist);
-        var expiryDay = underlying.ToUpperInvariant() switch
+        var date = TradeWithBeast.Broker.IndexUniverse.NextOptionExpiryOnOrAfter(underlying, local.Date);
+        if (date == local.Date && local.TimeOfDay >= new TimeSpan(15, 20, 0))
         {
-            "BANKNIFTY" => DayOfWeek.Wednesday,
-            "SENSEX" => DayOfWeek.Friday,
-            _ => DayOfWeek.Tuesday,
-        };
-        var days = ((int)expiryDay - (int)local.DayOfWeek + 7) % 7;
-        if (days == 0 && local.TimeOfDay >= new TimeSpan(15, 20, 0)) days = 7;
-        var date = local.Date.AddDays(days);
+            date = TradeWithBeast.Broker.IndexUniverse.NextOptionExpiryOnOrAfter(underlying, local.Date.AddDays(1));
+        }
+
         return new DateTimeOffset(date, ist.GetUtcOffset(date));
     }
 

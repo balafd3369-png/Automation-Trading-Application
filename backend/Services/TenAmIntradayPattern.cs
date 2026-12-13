@@ -37,7 +37,7 @@ public static class TenAmIntradayPattern
             return false;
         }
 
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var nowIst = TimeZoneInfo.ConvertTime(nowUtc, ist);
         if (nowIst.TimeOfDay < FadeEarliest)
         {
@@ -115,7 +115,7 @@ public static class TenAmIntradayPattern
             return false;
         }
 
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var nowIst = TimeZoneInfo.ConvertTime(nowUtc, ist);
         if (nowIst.TimeOfDay < LowBreakEarliest)
         {

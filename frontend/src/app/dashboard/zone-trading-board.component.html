@@ -1,0 +1,99 @@
+<div class="ztb">
+  <header class="ztb-head">
+    <div>
+      <a routerLink="/market" class="ztb-back">← Market</a>
+      <h1>Zone map</h1>
+      <p>
+        Symbols grouped by <strong>B2 · B1 · S1 · S2</strong> Sabo levels.
+        Use <strong>indices</strong> for NIFTY / BANKNIFTY context;
+        <strong>major</strong> (~{{ majorCount }} liquid names) for stock trades.
+      </p>
+    </div>
+    <div class="ztb-toolbar">
+      <div class="ztb-tabs" role="tablist" aria-label="Universe">
+        <button type="button" role="tab" [class.active]="segment === 'indices'" (click)="setSegment('indices')">
+          Indices ({{ data?.indices?.length ?? '…' }})
+        </button>
+        <button type="button" role="tab" [class.active]="segment === 'major'" (click)="setSegment('major')">
+          Major stocks
+        </button>
+        <button type="button" role="tab" [class.active]="segment === 'all'" (click)="setSegment('all')">
+          All stocks ({{ data?.stocks?.length ?? '…' }})
+        </button>
+      </div>
+      <div class="ztb-tabs ztb-tabs--basis" role="tablist" aria-label="Price basis">
+        <button type="button" role="tab" [class.active]="basis === 'ltp'" (click)="setBasis('ltp')">By LTP now</button>
+        <button type="button" role="tab" [class.active]="basis === 'open'" (click)="setBasis('open')">By 09:15 open</button>
+      </div>
+      <label class="ztb-search">
+        <span class="sr-only">Filter symbol</span>
+        <input type="search" placeholder="Search…" (input)="onSearch($event)" aria-label="Filter symbol" />
+      </label>
+    </div>
+  </header>
+
+  @if (error) {
+    <p class="ztb-error">{{ error }}</p>
+  } @else if (!data) {
+    <p class="ztb-loading">Loading zones…</p>
+  } @else {
+    <p class="ztb-meta">
+      Feed <strong>{{ data.feed }}</strong> · Updated {{ data.updatedAt | date: 'medium' }} · Showing
+      <strong>{{ segmentRows().length }}</strong> symbols
+    </p>
+
+    <div class="ztb-grid">
+      @for (lane of lanes; track lane.key) {
+        <section class="ztb-lane" [class]="'ztb-lane--' + lane.tone">
+          <header class="ztb-lane-head">
+            <div class="ztb-lane-title">
+              <h2>{{ lane.title }}</h2>
+              <span class="ztb-lane-count">{{ laneCount(lane.key) }}</span>
+            </div>
+            <p>{{ lane.subtitle }}</p>
+          </header>
+          <ul class="ztb-list">
+            @for (row of rowsInLane(lane.key); track trackRow($index, row)) {
+              <li class="ztb-row">
+                <div class="ztb-row-main">
+                  <button type="button" class="ztb-symbol" (click)="trade(row)">{{ row.name }}</button>
+                  @if (row.isIndex) {
+                    <span class="ztb-badge">IDX</span>
+                  }
+                  @if (changePct(row) !== null) {
+                    <span
+                      class="ztb-chg"
+                      [ngClass]="{ 'ztb-chg--up': changePct(row)! > 0, 'ztb-chg--down': changePct(row)! < 0 }"
+                    >
+                      {{ changePct(row)! > 0 ? '+' : '' }}{{ changePct(row) | number: '1.2-2' }}%
+                    </span>
+                  }
+                </div>
+                <div class="ztb-ladder" role="list" aria-label="Zone levels">
+                  @for (step of ladder(row); track step.key) {
+                    @if (step.key === 'ltp') {
+                      <div class="ztb-step ztb-step--ltp" role="listitem">
+                        <span class="ztb-step-tag">LTP</span>
+                        <span class="ztb-step-value">{{ step.value | number: '1.2-2' }}</span>
+                        <span class="ztb-step-note">now</span>
+                      </div>
+                    } @else {
+                      <div class="ztb-step" [ngClass]="'ztb-step--' + step.key" role="listitem">
+                        <span class="ztb-step-tag">{{ step.label }}</span>
+                        <span class="ztb-step-value">{{ step.value | number: '1.0-0' }}</span>
+                        <span class="ztb-step-note">{{ step.pct! > 0 ? '+' : '' }}{{ step.pct | number: '1.1-1' }}%</span>
+                      </div>
+                    }
+                  }
+                </div>
+                <p class="ztb-move" [ngClass]="'ztb-move--' + moveTone(row)">{{ row.sessionMove }}</p>
+              </li>
+            } @empty {
+              <li class="ztb-empty">None in this band</li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  }
+</div>

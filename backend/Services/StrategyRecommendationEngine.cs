@@ -15,7 +15,7 @@ public sealed class StrategyRecommendationEngine(
 
     public StrategyFeedResponse BuildFeed(CancellationToken ct)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var now = DateTimeOffset.UtcNow;
         var istDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, ist).DateTime);
         var board = market.Snapshot();
@@ -109,7 +109,7 @@ public sealed class StrategyRecommendationEngine(
     /// <summary>Lightweight gap scan for paper agent (sets pending for auto-admit without full strategy feed).</summary>
     public void RefreshGapLivePending(CancellationToken ct = default)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var now = DateTimeOffset.UtcNow;
         var istDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, ist).DateTime);
         var board = market.Snapshot();

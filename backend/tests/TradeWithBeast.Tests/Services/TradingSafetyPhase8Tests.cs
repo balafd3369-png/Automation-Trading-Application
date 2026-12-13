@@ -4,6 +4,7 @@ using TradeWithBeast.Broker;
 using TradeWithBeast.Configuration;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
+using TradeWithBeast.Tests.Broker;
 
 namespace TradeWithBeast.Tests.Services;
 
@@ -31,7 +32,7 @@ public sealed class TradingSafetyPhase8Tests
     [Fact]
     public async Task Circuit_decorator_blocks_place_when_open()
     {
-        var brokers = new BrokerConnectionManager(new StubMarket(), new StubOrders());
+        var brokers = BrokerConnectionTestKit.Connect(new StubMarket(), new StubOrders());
         var breaker = new BrokerCircuitBreaker(
             new Lazy<BrokerConnectionManager>(() => brokers),
             new OperationsStore(
@@ -60,7 +61,7 @@ public sealed class TradingSafetyPhase8Tests
     {
         var path = Path.Combine(Path.GetTempPath(), $"twb-man-{Guid.NewGuid():N}.db");
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Database:SqlitePath"] = path })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["TradeHistory:DatabasePath"] = path })
             .Build();
         var history = new TradeHistoryStore(
             configuration,
@@ -77,6 +78,34 @@ public sealed class TradingSafetyPhase8Tests
         Assert.Equal("SUBMITTED", existing!.Status);
     }
 
+    [Fact]
+    public void Background_jobs_list_manual_live_orders_for_all_users_without_signed_in_user()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"twb-man-{Guid.NewGuid():N}.db");
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["TradeHistory:DatabasePath"] = path })
+            .Build();
+        var history = new TradeHistoryStore(
+            configuration,
+            new DatabaseOptions(),
+            new CurrentUserAccessor(),
+            new SystemIdentityOptions { AllowAnonymousLocalUser = false },
+            NullLogger<TradeHistoryStore>.Instance);
+        foreach (var (user, id, status) in new[] { ("user-a", "o-a", "SUBMITTED"), ("user-b", "o-b", "OPEN"), ("user-b", "o-c", "COMPLETE") })
+        {
+            using (history.RunAsUser(user))
+            {
+                history.UpsertManualOrder(new ManualOrderSnapshot(
+                    id, "LIVE", "MANUAL", status, "RELIANCE", "RELIANCE", "EQUITY", "BUY", "LIMIT", "MIS", "NSE", 1, 100,
+                    0, 0, $"brk-{id}", null, "open", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+            }
+        }
+
+        Assert.Throws<UnauthorizedAccessException>(() => history.ListNonTerminalManualLiveOrders());
+        Assert.Equal(["user-a", "user-b"], history.ListUsersWithNonTerminalManualLiveOrders().Order());
+        Assert.Equal(["o-a", "o-b"], history.ListNonTerminalManualLiveOrdersAllUsers().Select(o => o.Id).Order());
+    }
+
     private static LiveTradingExecutionSafetyService CreateSafetyService(out LiveTradingEmergencyGate gate)
     {
         gate = new LiveTradingEmergencyGate();
@@ -86,7 +115,7 @@ public sealed class TradingSafetyPhase8Tests
         return new LiveTradingExecutionSafetyService(
             gate,
             new BrokerCircuitBreaker(
-                new Lazy<BrokerConnectionManager>(() => new BrokerConnectionManager(new StubMarket(), new StubOrders())),
+                new Lazy<BrokerConnectionManager>(() => BrokerConnectionTestKit.Connect(new StubMarket(), new StubOrders())),
                 new OperationsStore(configuration, new DatabaseOptions(), new CurrentUserAccessor(), new SystemIdentityOptions { AllowAnonymousLocalUser = true }, NullLogger<OperationsStore>.Instance),
                 NullLogger<BrokerCircuitBreaker>.Instance),
             new TradingExecutionSafetyOptions { PersistEmergencyGateState = false },

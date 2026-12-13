@@ -6,8 +6,16 @@ import {
   SymbolSnapshot,
   TradeHistoryRange,
 } from './board.models';
+import { GAP_CATALOG_STRATEGY_IDS, GAP_CLUE_ID_TO_CATALOG_ID } from './gap-strategy.util';
 import { formatInstrumentTypeDisplay } from './instrument-type.util';
-import { isIstCashSessionOpen, istParts, istSessionBucketStart } from './chart-ui.util';
+import {
+  isIstCashSessionOpen,
+  istParts,
+  istSessionBucketStart,
+  isValidIntradayBarTime,
+  logIntradayBarReject,
+  MCX_COMMODITY_SYMBOLS,
+} from './chart-ui.util';
 
 export function chartStepSec(interval: string): number {
   switch (interval) {
@@ -39,6 +47,10 @@ export function syncLiveCandle(
   }
 
   const lastBar = candles[candles.length - 1];
+  if (!isValidIntradayBarTime(lastBar.time, nowSec)) {
+    logIntradayBarReject('syncLiveCandle/tail-invalid', lastBar.time);
+    return null;
+  }
   const stepMinutes = chartStepSec(interval) / 60;
   const currentBucket = istSessionBucketStart(nowSec, stepMinutes);
   const lastBucket = istSessionBucketStart(lastBar.time, stepMinutes);
@@ -47,6 +59,10 @@ export function syncLiveCandle(
     const lastDate = istParts(lastBar.time).dateKey;
     const currentDate = istParts(currentBucket).dateKey;
     if (lastDate !== currentDate) {
+      return null;
+    }
+    if (!isValidIntradayBarTime(currentBucket, nowSec)) {
+      logIntradayBarReject('syncLiveCandle/new-bucket', currentBucket, { liveLast });
       return null;
     }
     return {
@@ -182,6 +198,14 @@ export function shouldReplaceLiveAgent(
 }
 
 /** Runtime + catalog ids for strategies shown in Trade History (excludes legacy spreads / ad-hoc agent codes). */
+const GAP_PAPER_STRATEGY_ENGINE_IDS = [
+  'GAP_DOWN_AFTER_FAILED_RALLY',
+  'GAP_DOWN_AFTER_DISTRIBUTION',
+  'GAP_DOWN_AFTER_CLOSE_BELOW_S1',
+  'GAP_UP_AFTER_CLOSE_ABOVE_B1',
+  ...GAP_CATALOG_STRATEGY_IDS,
+];
+
 const CATALOG_PAPER_STRATEGY_IDS = new Set(
   [
     'TEN_AM_HIGH_FADE_DAY_LOW',
@@ -196,6 +220,7 @@ const CATALOG_PAPER_STRATEGY_IDS = new Set(
     'zone-b1-break-b2',
     'zone-s1-break-s2',
     'zone-s2-bounce-b1',
+    ...GAP_PAPER_STRATEGY_ENGINE_IDS,
   ].map((s) => s.toLowerCase()),
 );
 
@@ -238,6 +263,18 @@ const PAPER_HISTORY_STRATEGY_LABELS: Record<string, string> = {
   'zone-s1-break-s2': 'Zone S1 break → S2',
   zone_s2_bounce_b1: 'Zone S2 bounce → B1',
   'zone-s2-bounce-b1': 'Zone S2 bounce → B1',
+  gap_failed_rally_gap_down: 'Failed rally → gap down (short)',
+  'gap-failed-rally-gap-down': 'Failed rally → gap down (short)',
+  gap_distribution_gap_down: 'Distribution → gap down (short)',
+  'gap-distribution-gap-down': 'Distribution → gap down (short)',
+  gap_weak_close_gap_down: 'Weak close → gap down (short)',
+  'gap-weak-close-gap-down': 'Weak close → gap down (short)',
+  gap_strong_close_gap_up: 'Strong close → gap up (long)',
+  'gap-strong-close-gap-up': 'Strong close → gap up (long)',
+  gap_down_after_failed_rally: 'Failed rally → gap down (short)',
+  gap_down_after_distribution: 'Distribution → gap down (short)',
+  gap_down_after_close_below_s1: 'Weak close → gap down (short)',
+  gap_up_after_close_above_b1: 'Strong close → gap up (long)',
 };
 
 export interface PaperHistoryStrategyBreakdownRow {
@@ -248,6 +285,22 @@ export interface PaperHistoryStrategyBreakdownRow {
   losses: number;
   open: number;
   realizedPnl: number;
+}
+
+/** Mirrors backend `StrategyTrackRecordRow` capital / risk / reward rollups for a trade set. */
+export interface PaperHistoryTrackTotals {
+  peakLiveCapital: number;
+  totalMaxRisk: number;
+  totalMaxReward: number;
+}
+
+export function buildPaperHistoryTrackTotals(trades: PaperTradeHistoryItem[]): PaperHistoryTrackTotals {
+  const capitals = trades.map((t) => paperTradeCapitalUsed(t)).filter((c) => c > 0);
+  return {
+    peakLiveCapital: capitals.length > 0 ? Math.max(...capitals) : 0,
+    totalMaxRisk: trades.reduce((sum, t) => sum + (t.maxRisk ?? 0), 0),
+    totalMaxReward: trades.reduce((sum, t) => sum + (t.maxReward ?? 0), 0),
+  };
 }
 
 export function formatPaperHistoryStrategyLabel(strategy: string): string {
@@ -268,6 +321,10 @@ export const CATALOG_STRATEGY_CANONICAL_IDS = [
   'zone-s1-break-s2',
   'zone-s2-bounce-b1',
   'stock-b1-rejection-to-s2',
+  'gap-failed-rally-gap-down',
+  'gap-distribution-gap-down',
+  'gap-weak-close-gap-down',
+  'gap-strong-close-gap-up',
   'bala-10am-high-fade',
   'ten-am-low-break-to-day-open',
 ] as const;
@@ -285,6 +342,20 @@ const CATALOG_STRATEGY_ALIAS_TO_CANONICAL: Record<string, string> = {
   'bala-10am-high-fade': 'bala-10am-high-fade',
   ten_am_low_break_day_open: 'ten-am-low-break-to-day-open',
   'ten-am-low-break-to-day-open': 'ten-am-low-break-to-day-open',
+  gap_failed_rally_gap_down: 'gap-failed-rally-gap-down',
+  'gap-failed-rally-gap-down': 'gap-failed-rally-gap-down',
+  gap_distribution_gap_down: 'gap-distribution-gap-down',
+  'gap-distribution-gap-down': 'gap-distribution-gap-down',
+  gap_weak_close_gap_down: 'gap-weak-close-gap-down',
+  'gap-weak-close-gap-down': 'gap-weak-close-gap-down',
+  gap_strong_close_gap_up: 'gap-strong-close-gap-up',
+  'gap-strong-close-gap-up': 'gap-strong-close-gap-up',
+  ...Object.fromEntries(
+    Object.entries(GAP_CLUE_ID_TO_CATALOG_ID).map(([clue, catalogId]) => [
+      clue.toLowerCase(),
+      catalogId,
+    ]),
+  ),
 };
 
 export function normalizeCatalogStrategyId(strategy: string | null | undefined): string | null {
@@ -660,6 +731,59 @@ export function paperTradeRealizedPnl(trade: PaperTradeHistoryItem): number | nu
   return trade.pnl;
 }
 
+const INR_LAKH = 100_000;
+const INR_CRORE = 10_000_000;
+
+function formatIndianMagnitudeValue(value: number, unit: 'crore' | 'lakh'): string {
+  const abs = Math.abs(value);
+  const decimals =
+    unit === 'crore'
+      ? abs >= 100
+        ? 0
+        : abs >= 10
+          ? 1
+          : 2
+      : abs >= 100
+        ? 0
+        : abs >= 10
+          ? 1
+          : 2;
+  let text = abs.toFixed(decimals);
+  if (text.includes('.')) {
+    text = text.replace(/\.?0+$/, '');
+  }
+  return text;
+}
+
+/** e.g. 23_237_274 → "2.32 crore", 850_000 → "8.5 lakh". Null if under 1 lakh. */
+export function inrMagnitudeInIndianWords(amount: number): string | null {
+  if (!Number.isFinite(amount)) {
+    return null;
+  }
+  const abs = Math.abs(amount);
+  if (abs < INR_LAKH) {
+    return null;
+  }
+  if (abs >= INR_CRORE) {
+    const n = formatIndianMagnitudeValue(abs / INR_CRORE, 'crore');
+    return `${n} crore`;
+  }
+  const n = formatIndianMagnitudeValue(abs / INR_LAKH, 'lakh');
+  return `${n} lakh`;
+}
+
+/** Signed P&L in words — "2.32 crore profit" / "1.46 crore loss". */
+export function inrProfitLossInIndianWords(amount: number): string | null {
+  const mag = inrMagnitudeInIndianWords(amount);
+  if (!mag || amount === 0) {
+    return null;
+  }
+  if (amount > 0) {
+    return `${mag} profit`;
+  }
+  return `${mag} loss`;
+}
+
 /** Notional at entry (₹) — same as deployed capital from backend. */
 export function paperTradeEntryNotional(trade: PaperTradeHistoryItem): number {
   return paperTradeCapitalUsed(trade);
@@ -775,6 +899,31 @@ export function symbolHasVerifiedQuote(symbol: SymbolSnapshot | null | undefined
   return symbol.last > 0;
 }
 
+/** False when Sabo zone lines are not backed by verified session OHLC (blocks live zone trades). */
+export function symbolHasVerifiedZones(symbol: SymbolSnapshot | null | undefined): boolean {
+  if (!symbol) {
+    return false;
+  }
+  if (symbol.zonesVerified === false) {
+    return false;
+  }
+  return (
+    symbol.todayOpen > 0 &&
+    symbol.yesterdayHigh > 0 &&
+    symbol.yesterdayLow > 0 &&
+    symbol.highTwoDaysAgo > 0 &&
+    symbol.lowTwoDaysAgo > 0 &&
+    symbol.b1 > 0 &&
+    symbol.b2 > 0 &&
+    symbol.s1 > 0 &&
+    symbol.s2 > 0
+  );
+}
+
+export function symbolIsTradeReady(symbol: SymbolSnapshot | null | undefined): boolean {
+  return symbolHasVerifiedQuote(symbol) && symbolHasVerifiedZones(symbol);
+}
+
 function boardPriceAnchor(symbol: SymbolSnapshot): number {
   if (symbol.previousClose > 0) {
     return symbol.previousClose;
@@ -802,6 +951,28 @@ export function isCatalogPlaceholderPrice(symbol: SymbolSnapshot): boolean {
   if (anchor > 250 && symbol.last <= 101) {
     return true;
   }
+  if (symbol.last <= 101) {
+    if (anchor > 105 && anchor > symbol.last * 1.12) {
+      return true;
+    }
+    if (symbol.yesterdayHigh > 105 && symbol.yesterdayHigh > symbol.last * 1.12) {
+      return true;
+    }
+    if (anchor > 0 && symbol.todayOpen <= 101) {
+      const anchorDrift = Math.abs(symbol.last - anchor) / anchor;
+      if (anchorDrift >= 0.12) {
+        return true;
+      }
+    }
+    if (
+      symbol.todayOpen <= 101
+      && symbol.yesterdayHigh > 0
+      && symbol.yesterdayLow > 0
+      && (symbol.last > symbol.yesterdayHigh * 1.01 || symbol.last < symbol.yesterdayLow * 0.99)
+    ) {
+      return true;
+    }
+  }
   if (anchor > 0 && symbol.last > 0) {
     const deviation = Math.abs(symbol.last - anchor) / anchor;
     if (deviation > 0.35 && symbol.last <= 101) {
@@ -811,22 +982,88 @@ export function isCatalogPlaceholderPrice(symbol: SymbolSnapshot): boolean {
   return false;
 }
 
+const INDEX_NAMES = new Set(['NIFTY', 'SENSEX', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']);
+
+/** Board rails / headline — only broker-grade prices (no catalog 100.00). */
+export function symbolBoardPriceReady(symbol: SymbolSnapshot | null | undefined): boolean {
+  if (!symbol || !symbolHasVerifiedQuote(symbol)) {
+    return false;
+  }
+  if (symbol.quoteQuality === 'Placeholder' || symbol.quoteQuality === 'SeedData' || symbol.quoteQuality === 'Rejected') {
+    return false;
+  }
+  if (isCatalogPlaceholderPrice(symbol)) {
+    return false;
+  }
+  if (!INDEX_NAMES.has(symbol.name.toUpperCase())) {
+    const quoteOk =
+      symbol.quoteQuality === 'VerifiedLive' ||
+      symbol.quoteQuality === 'VerifiedClose' ||
+      (symbol.quoteQuality === 'FallbackClose' && symbol.zonesVerified === true);
+    if (!quoteOk) {
+      return false;
+    }
+    if (symbol.last > 0 && symbol.last <= 101) {
+      return symbol.quoteQuality === 'VerifiedLive';
+    }
+  }
+  return symbol.last > 0;
+}
+
 export function boardSymbolDisplayLast(symbol: SymbolSnapshot | null | undefined): number | null {
-  if (!symbol) {
+  if (!symbolBoardPriceReady(symbol)) {
     return null;
   }
-  if (symbol.quoteQuality === 'Placeholder' || symbol.quoteVerified === false) {
+  return symbol!.last > 0 ? symbol!.last : null;
+}
+
+/** Side rails — match board marks when the cash session is closed (footer counts include these names). */
+export function symbolPressureRailEligible(
+  symbol: SymbolSnapshot | null | undefined,
+  nowSec = Math.floor(Date.now() / 1000),
+): boolean {
+  if (!symbol || symbol.quoteVerified === false || symbol.last <= 0) {
+    return false;
+  }
+  const key = symbol.name.toUpperCase();
+  if (INDEX_NAMES.has(key) || MCX_COMMODITY_SYMBOLS.has(key)) {
+    return false;
+  }
+  if (
+    symbol.quoteQuality === 'Placeholder'
+    || symbol.quoteQuality === 'SeedData'
+    || symbol.quoteQuality === 'Rejected'
+  ) {
+    return false;
+  }
+  if (isCatalogPlaceholderPrice(symbol)) {
+    const anchor = boardPriceAnchor(symbol);
+    return anchor > 0 && symbol.zonesVerified === true;
+  }
+  if (isIstCashSessionOpen(nowSec)) {
+    return symbolBoardPriceReady(symbol);
+  }
+  return symbolBoardPriceReady(symbol);
+}
+
+/** Price on pressure rails — show last close off-hours even when zones are not Dhan-verified. */
+export function pressureRailDisplayLast(
+  symbol: SymbolSnapshot | null | undefined,
+  nowSec = Math.floor(Date.now() / 1000),
+): number | null {
+  if (symbol && isCatalogPlaceholderPrice(symbol)) {
+    const anchor = boardPriceAnchor(symbol);
+    if (anchor > 0) {
+      return anchor;
+    }
     return null;
   }
-  if (symbol.quoteQuality && symbol.last > 0) {
-    return symbol.last;
+  const strict = boardSymbolDisplayLast(symbol);
+  if (strict != null) {
+    return strict;
   }
-  if (!symbolHasVerifiedQuote(symbol)) {
+  if (!symbolPressureRailEligible(symbol, nowSec)) {
     return null;
   }
-  if (!isCatalogPlaceholderPrice(symbol)) {
-    return symbol.last;
-  }
-  const anchor = boardPriceAnchor(symbol);
-  return anchor > 0 ? anchor : symbol.last > 0 ? symbol.last : null;
+  return symbol!.last > 0 ? symbol!.last : null;
 }

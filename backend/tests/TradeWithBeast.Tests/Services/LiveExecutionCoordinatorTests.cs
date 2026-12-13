@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using TradeWithBeast.Configuration;
+using TradeWithBeast.Tests.Broker;
 using TradeWithBeast.Tests.TestSupport;
 using TradeWithBeast.Broker;
 using TradeWithBeast.Models;
@@ -83,16 +84,96 @@ public sealed class LiveExecutionCoordinatorTests : IDisposable
         Assert.Contains("Insufficient collateral margin", Assert.Single(result.Trades).FailureReason);
     }
 
-    private LiveExecutionCoordinator Create(PaperTradeProposal proposal, FakeBroker broker)
+    [Fact]
+    public void Dashboard_switch_cannot_enable_without_server_permission()
+    {
+        var options = new LiveExecutionOptions { Enabled = false, ServerAllowed = false, TreatMarketAsOpen = true };
+        var coordinator = Create(Proposal("p", "LONG_OPTION", [Leg("l", "NIFTY26SEP25000CE", "BUY", 100m)]), new FakeBroker(), options);
+
+        var (success, _, snapshot) = coordinator.SetLiveTradingEnabled(true);
+
+        Assert.False(success);
+        Assert.False(options.Enabled);
+        Assert.False(snapshot.FeatureEnabled);
+    }
+
+    [Fact]
+    public async Task Switching_off_disarms_and_blocks_new_live_orders()
+    {
+        var proposal = Proposal("off-1", "LONG_OPTION", [Leg("l", "NIFTY26SEP25000CE", "BUY", 100m)]);
+        var broker = new FakeBroker();
+        var options = new LiveExecutionOptions { ServerAllowed = true, OrderTimeoutSeconds = 3, TreatMarketAsOpen = true };
+        var coordinator = Create(proposal, broker, options);
+
+        Assert.True(coordinator.SetLiveTradingEnabled(true).Success);
+        Assert.True(coordinator.Arm(LiveExecutionCoordinator.ArmAcknowledgement).Armed);
+        Assert.True(coordinator.SetLiveTradingEnabled(false).Success);
+
+        var result = await coordinator.ConfirmAsync(proposal.Id, "MIS", CancellationToken.None);
+
+        Assert.False(result.Armed);
+        Assert.False(result.FeatureEnabled);
+        Assert.Empty(broker.Placed);
+    }
+
+    [Fact]
+    public async Task Kill_switch_turns_off_and_exits_open_live_trade()
+    {
+        var proposal = Proposal("kill-1", "LONG_OPTION", [Leg("l", "NIFTY26SEP25000CE", "BUY", 100m)]);
+        var broker = new FakeBroker
+        {
+            Place = order => new(true, order.TransactionType == "BUY" ? "entry-order" : "exit-order", "accepted"),
+            Orders =
+            [
+                new("entry-order", "", "NFO", "NIFTY26SEP25000CE", "BUY", "MIS", "LIMIT",
+                    "COMPLETE", "", "", 65, 65, 0, 0, 100m, 0, 100m, "", DateTimeOffset.UtcNow),
+                new("exit-order", "", "NFO", "NIFTY26SEP25000CE", "SELL", "MIS", "LIMIT",
+                    "COMPLETE", "", "", 65, 65, 0, 0, 101m, 0, 101m, "", DateTimeOffset.UtcNow),
+            ],
+        };
+        var options = new LiveExecutionOptions { ServerAllowed = true, OrderTimeoutSeconds = 3, TreatMarketAsOpen = true };
+        var coordinator = Create(proposal, broker, options);
+        coordinator.SetLiveTradingEnabled(true);
+        coordinator.Arm(LiveExecutionCoordinator.ArmAcknowledgement);
+        var opened = await coordinator.ConfirmAsync(proposal.Id, "MIS", CancellationToken.None);
+        Assert.Equal("OPEN", Assert.Single(opened.Trades).Status);
+
+        var (exited, failed, snapshot) = await coordinator.KillSwitchAsync(CancellationToken.None);
+
+        Assert.Equal(1, exited);
+        Assert.Equal(0, failed);
+        Assert.False(options.Enabled);
+        Assert.False(snapshot.Armed);
+        Assert.Equal(["BUY", "SELL"], broker.Placed.Select(order => order.TransactionType));
+        Assert.Equal("CLOSED", Assert.Single(snapshot.Trades).Status);
+    }
+
+    [Theory]
+    [InlineData(9, 0, false)]
+    [InlineData(15, 29, false)]
+    [InlineData(15, 30, true)]
+    [InlineData(8, 59, true)]
+    public void Session_close_window_is_ist_based(int hour, int minute, bool expectedClosed)
+    {
+        var istOffset = TimeSpan.FromHours(5.5);
+        var utc = new DateTimeOffset(2026, 12, 14, hour, minute, 0, istOffset).ToUniversalTime();
+
+        Assert.Equal(expectedClosed, LiveExecutionCoordinator.IsAfterSessionCloseIst(utc));
+    }
+
+    private LiveExecutionCoordinator Create(PaperTradeProposal proposal, FakeBroker broker) =>
+        Create(proposal, broker, new LiveExecutionOptions { Enabled = true, OrderTimeoutSeconds = 3, TreatMarketAsOpen = true });
+
+    private LiveExecutionCoordinator Create(PaperTradeProposal proposal, FakeBroker broker, LiveExecutionOptions options)
     {
         var auth = CreateAuth();
-        var brokers = new BrokerConnectionManager(auth, broker);
+        var brokers = BrokerConnectionTestKit.Connect(auth, broker);
         brokers.OnMStockSessionEstablished();
         return new(
             brokers,
             new FakeProposalSource(proposal),
             TradeHistoryStoreTestHelper.Create(_path),
-            new LiveExecutionOptions { Enabled = true, OrderTimeoutSeconds = 3, TreatMarketAsOpen = true },
+            options,
             new TradingPlatformOptions { FuturesEnabled = false },
             new WorkerHeartbeatRegistry(new SystemMonitoringOptions()),
             CreateSafety(brokers),
@@ -152,6 +233,7 @@ public sealed class LiveExecutionCoordinatorTests : IDisposable
             new MStockOptions { ApiKey = "key", RestBaseUrl = "https://api.mstock.trade" },
             sessions,
             new MStockLoginContext(),
+            new MStockSessionSignal(),
             NullLogger<MStockAuthClient>.Instance);
     }
 

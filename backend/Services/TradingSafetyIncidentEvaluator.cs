@@ -58,7 +58,8 @@ public sealed class TradingSafetyIncidentEvaluator : IProductionSafetyIncidentEv
             list.Add(Healthy(SystemIncidentCategory.CircuitBreakerOpen));
         }
 
-        var stuck = _history.ListNonTerminalManualLiveOrders()
+        var manualLive = _history.ListNonTerminalManualLiveOrdersAllUsers();
+        var stuck = manualLive
             .Concat(_history.ListNonTerminalLiveOrders().Select(MapLiveToManualShape))
             .Where(o => o.Status is "SUBMITTED" or "OPEN" or "PENDING")
             .Where(o => now - o.UpdatedAt > TimeSpan.FromSeconds(_options.StuckSubmittedWarningSeconds))
@@ -76,7 +77,7 @@ public sealed class TradingSafetyIncidentEvaluator : IProductionSafetyIncidentEv
             list.Add(Healthy(SystemIncidentCategory.StuckSubmittedOrder));
         }
 
-        var unknown = _history.ListNonTerminalManualLiveOrders()
+        var unknown = manualLive
             .Where(o => o.Status is "UNKNOWN" or "TIMEOUT")
             .ToList();
         unknown.AddRange(_history.ListNonTerminalLiveOrders()

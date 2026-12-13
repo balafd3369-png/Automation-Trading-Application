@@ -2,6 +2,8 @@ using System.Globalization;
 
 namespace TradeWithBeast.Broker;
 
+using TradeWithBeast.Services;
+
 public static class OptionSymbols
 {
     public static IReadOnlyList<string> QuoteKeys(string underlying, DateTime expiry, decimal strike, string side)
@@ -15,8 +17,15 @@ public static class OptionSymbols
         var mon = expiry.ToString("MMM", CultureInfo.InvariantCulture).ToUpperInvariant();
         var exchange = name == "SENSEX" ? "BFO" : "NFO";
         var compact = $"{name}{yy}{monthCode}{dd}{k}{right}";
-        var monthly = $"{name}{yy}{mon}{k}{right}";
         var weeklyNamed = $"{name}{yy}{mon}{dd}{k}{right}";
+        // The monthly symbol is a different contract for any weekly date; quoting it as a fallback
+        // silently showed monthly premiums under a weekly expiry.
+        if (!IndexUniverse.IsMonthlyOptionExpiry(name, expiry))
+        {
+            return [$"{exchange}:{compact}", $"{exchange}:{weeklyNamed}"];
+        }
+
+        var monthly = $"{name}{yy}{mon}{k}{right}";
         return
         [
             $"{exchange}:{compact}",
@@ -28,7 +37,7 @@ public static class OptionSymbols
     public static DateTimeOffset ExpiryIst(string isoDate)
     {
         var day = DateTime.Parse(isoDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal).Date;
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = DateTime.SpecifyKind(day.AddHours(15).AddMinutes(30), DateTimeKind.Unspecified);
         return new DateTimeOffset(local, ist.GetUtcOffset(local));
     }

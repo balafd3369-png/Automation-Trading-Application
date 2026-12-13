@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TradeWithBeastTask",
+  "type": "object",
+  "required": [
+    "task_id",
+    "phase_id",
+    "description",
+    "priority",
+    "status",
+    "assigned_agent",
+    "last_updated"
+  ],
+  "properties": {
+    "task_id": { "type": "string", "pattern": "^[A-Z0-9][A-Z0-9-_]+$" },
+    "phase_id": { "type": "string" },
+    "description": { "type": "string" },
+    "priority": { "enum": ["P0", "P1", "P2", "P3", "P4", "P5"] },
+    "dependencies": { "type": "array", "items": { "type": "string" } },
+    "assigned_agent": { "type": "string" },
+    "status": {
+      "enum": [
+        "NEW",
+        "ARCHITECTURE_REVIEW",
+        "ARCHITECTURE_APPROVED",
+        "IMPLEMENTATION_IN_PROGRESS",
+        "IMPLEMENTATION_COMPLETE",
+        "TESTING_IN_PROGRESS",
+        "TEST_PASSED",
+        "TEST_FAILED",
+        "VALIDATION_IN_PROGRESS",
+        "VALIDATION_PASSED",
+        "VALIDATION_FAILED",
+        "FINAL_ARCHITECTURE_REVIEW",
+        "APPROVED",
+        "BLOCKED",
+        "REWORK",
+        "NEXT_PHASE"
+      ]
+    },
+    "architecture_approval": { "type": "string" },
+    "implementation_status": { "type": "string" },
+    "testing_status": { "type": "string" },
+    "validation_status": { "type": "string" },
+    "final_approval": { "type": "string" },
+    "changed_files": { "type": "array", "items": { "type": "string" } },
+    "evidence_links": { "type": "array", "items": { "type": "string" } },
+    "blockers": { "type": "array", "items": { "type": "string" } },
+    "last_updated": { "type": "string" }
+  }
+}

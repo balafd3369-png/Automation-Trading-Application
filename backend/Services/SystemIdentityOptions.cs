@@ -22,4 +22,6 @@ public sealed class SystemIdentityOptions
     public bool AllowAnonymousLocalUser { get; set; } = false;
     /// <summary>Open (default), InviteOnly, or Disabled — controls self-service registration.</summary>
     public string RegistrationMode { get; set; } = RegistrationModes.Open;
+    /// <summary>Testing: Strategies P&amp;L shows platform paper agent trades to every logged-in user.</summary>
+    public bool SharedStrategyPaperPnl { get; set; } = true;
 }

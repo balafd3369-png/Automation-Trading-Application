@@ -33,9 +33,17 @@
 .strategies-page > .strategy-pnl-board,
 .strategies-page > .live-section,
 .strategies-page > .month-track,
-.strategies-page > .strategy-tracker {
+.strategies-page > .strategy-tracker,
+.strategies-page > .strategies-feed-banner {
   flex-shrink: 0;
   width: 100%;
+}
+
+.strategies-feed-banner {
+  border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 35%, transparent);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
 }
 
 
@@ -1319,10 +1327,10 @@
 
 .strategy-pnl-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
-  gap: 12px 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
   margin-bottom: 14px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-inset) 88%, var(--bg) 12%);
@@ -1332,50 +1340,131 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  justify-content: center;
+  gap: 2px;
   min-width: 0;
+  padding: 4px 6px;
 }
 
 .strategy-pnl-stat-primary {
   grid-column: 1 / -1;
-  padding: 4px 10px 4px 0;
+  padding: 6px 8px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 }
 
-@media (min-width: 560px) {
-  .strategy-pnl-stat-primary {
-    grid-column: auto;
-    padding-right: 16px;
-    border-right: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+@media (min-width: 720px) {
+  .strategy-pnl-summary {
+    /* One row: hero P&L + 8 metrics span full width evenly */
+    grid-template-columns: minmax(10rem, 1.25fr) repeat(8, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 0;
+    padding: 8px 10px;
   }
 
+  .strategy-pnl-stat-primary {
+    grid-column: auto;
+    grid-row: 1;
+    padding: 6px 14px 6px 8px;
+    border-bottom: 0;
+    border-right: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    justify-content: center;
+  }
+
+  .strategy-pnl-stat:not(.strategy-pnl-stat-primary) {
+    align-items: center;
+    text-align: center;
+    padding: 6px 4px;
+    border-right: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+
+    &:last-child {
+      border-right: 0;
+    }
+  }
+}
+
+@media (min-width: 1100px) {
   .strategy-pnl-summary {
-    grid-template-columns: minmax(11rem, 1.55fr) repeat(4, minmax(4.5rem, 1fr));
+    grid-template-columns: minmax(11rem, 1.15fr) repeat(8, minmax(0, 1fr));
   }
 }
 
 .strategy-pnl-stat-label {
-  font-size: var(--twb-section-label-size);
-  font-weight: var(--twb-section-label-weight);
-  letter-spacing: var(--twb-section-label-tracking);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+@media (min-width: 720px) {
+  .strategy-pnl-stat:not(.strategy-pnl-stat-primary) .strategy-pnl-stat-label {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+  }
 }
 
 .strategy-pnl-stat-value {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--fg);
   line-height: 1.2;
-  word-break: break-word;
+  white-space: nowrap;
+}
+
+@media (min-width: 720px) {
+  .strategy-pnl-stat:not(.strategy-pnl-stat-primary) .strategy-pnl-stat-value {
+    font-size: clamp(12px, 1.1vw, 15px);
+  }
 }
 
 .strategy-pnl-realized-total {
   font-family: var(--font-mono);
-  font-size: clamp(1.35rem, 2.8vw, 1.65rem);
+  font-size: clamp(1.1rem, 2vw, 1.45rem);
   font-weight: 800;
   letter-spacing: -0.03em;
-  line-height: 1.15;
+  line-height: 1.1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strategy-pnl-realized-words {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.strategy-pnl-realized-words.up {
+  color: var(--success);
+}
+
+.strategy-pnl-realized-words.down {
+  color: var(--danger);
+}
+
+.strategy-pnl-stat-sub {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--muted);
+  margin-top: 1px;
+  text-align: inherit;
+}
+
+.strategy-pnl-stat-sub.up {
+  color: color-mix(in srgb, var(--success) 88%, var(--muted) 12%);
+}
+
+.strategy-pnl-stat-sub.down {
+  color: color-mix(in srgb, var(--danger) 88%, var(--muted) 12%);
 }
 
 .strategy-pnl-stat-value.up,

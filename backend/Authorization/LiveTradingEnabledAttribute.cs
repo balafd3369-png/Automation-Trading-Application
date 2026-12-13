@@ -4,7 +4,7 @@ using TradeWithBeast.Models;
 
 namespace TradeWithBeast.Authorization;
 
-/// <summary>Blocks live-agent mutations when LiveTrading:Enabled is false.</summary>
+/// <summary>Blocks live-agent mutations while the dashboard live-trading switch is off.</summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
 public sealed class LiveTradingEnabledAttribute : Attribute, IAuthorizationFilter
 {
@@ -16,7 +16,7 @@ public sealed class LiveTradingEnabledAttribute : Attribute, IAuthorizationFilte
             return;
         }
 
-        context.Result = new ObjectResult(new { message = "Live trading is disabled in server configuration." })
+        context.Result = new ObjectResult(new { message = "Live trading is switched off. Turn it on from the dashboard first." })
         {
             StatusCode = StatusCodes.Status403Forbidden,
         };

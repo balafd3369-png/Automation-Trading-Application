@@ -13,7 +13,7 @@ public sealed class ZoneBoardIntradayStrategy(ZoneBoardSessionTracker sessions) 
         IReadOnlyList<MarketContextSnapshot> context,
         IReadOnlyDictionary<string, decimal> previous)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var istDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist).DateTime);
 
         foreach (var item in context.Where(x => IndexUniverse.IsIndex(x.Symbol)))

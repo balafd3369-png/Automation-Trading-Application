@@ -32,6 +32,12 @@ public sealed record PaperAgentMessage(
     string Text,
     DateTimeOffset At);
 
+public sealed class PaperStrategySwitchRequest
+{
+    public string StrategyCode { get; set; } = "";
+    public bool Enabled { get; set; }
+}
+
 public sealed record PaperTradeProposal(
     string Id,
     string InstrumentType,

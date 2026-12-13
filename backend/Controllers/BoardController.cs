@@ -1,7 +1,10 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
+using Microsoft.Extensions.Logging;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
+using TradeWithBeast.Services.MarketData;
 
 namespace TradeWithBeast.Controllers;
 
@@ -10,27 +13,37 @@ namespace TradeWithBeast.Controllers;
 public sealed class BoardController : ControllerBase
 {
     private readonly MockMarketService _market;
+    private readonly IChartHistoryProvider _chartHistory;
     private readonly ZoneStockAnalyzerService _zoneAnalyzer;
     private readonly ZoneAnalyzerDetailService _zoneDetail;
     private readonly GapAnalyzerService _gapAnalyzer;
     private readonly TrapFallFormationService _trapFall;
+    private readonly ILogger<BoardController> _log;
 
     public BoardController(
         MockMarketService market,
         ZoneStockAnalyzerService zoneAnalyzer,
         ZoneAnalyzerDetailService zoneDetail,
         GapAnalyzerService gapAnalyzer,
-        TrapFallFormationService trapFall)
+        TrapFallFormationService trapFall,
+        ILogger<BoardController> log,
+        IChartHistoryProvider chartHistory)
     {
         _market = market;
         _zoneAnalyzer = zoneAnalyzer;
         _zoneDetail = zoneDetail;
         _gapAnalyzer = gapAnalyzer;
         _trapFall = trapFall;
+        _log = log;
+        _chartHistory = chartHistory;
     }
 
     [HttpGet("board")]
     public IActionResult GetBoard() => Ok(_market.Snapshot());
+
+    /// <summary>Daily Sabo zone audit — oracle symbols, verified counts, failed rows.</summary>
+    [HttpGet("board/zone-health")]
+    public IActionResult GetZoneHealth() => Ok(_market.BuildZoneHealth());
 
     /// <summary>Today open vs B2/B1/S1/S2 — Select Stock board.</summary>
     [HttpGet("board/open-vs-zones")]
@@ -98,18 +111,24 @@ public sealed class BoardController : ControllerBase
         [FromQuery] string depth = "full",
         CancellationToken ct = default)
     {
+        var requestId = ChartRequestAudit.ResolveRequestId(HttpContext);
+        Response.Headers[ChartRequestAudit.CorrelationHeader] = requestId;
+        var sw = Stopwatch.StartNew();
         var loadDepth = depth.ToLowerInvariant() switch
         {
             "fast" => ChartLoadDepth.Fast,
             "mid"  => ChartLoadDepth.Mid,
             _      => ChartLoadDepth.Full,
         };
-        var chart = await _market.ChartAsync(name, interval, ct, loadDepth);
+        var chart = await _chartHistory.GetChartAsync(name, interval, loadDepth, ct);
+        sw.Stop();
         if (chart is null)
         {
+            ChartRequestAudit.LogGetChart(_log, requestId, name, interval, depth, StatusCodes.Status404NotFound, sw.ElapsedMilliseconds, null);
             return NotFound();
         }
 
+        ChartRequestAudit.LogGetChart(_log, requestId, name, interval, depth, StatusCodes.Status200OK, sw.ElapsedMilliseconds, chart);
         ChartHttpCacheHeaders.Apply(Response, loadDepth, chart);
         return Ok(chart);
     }

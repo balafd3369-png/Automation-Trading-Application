@@ -201,6 +201,8 @@ export class StrategyCommandCenterComponent implements OnInit, OnChanges, OnDest
         return 'Today';
       case '1w':
         return '1 week';
+      case '3m':
+        return '3 months';
       default:
         return '1 month';
     }

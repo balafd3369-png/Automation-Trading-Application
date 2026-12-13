@@ -13,6 +13,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Local WIP; not part of release tag — keep out of default compile when present untracked -->
+    <Compile Remove="Services/LiveExecutionRiskValidator.cs" Condition="Exists('Services\LiveExecutionRiskValidator.cs')" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="tests/**" />
     <Content Remove="tests/**" />
     <EmbeddedResource Remove="tests/**" />
@@ -20,6 +25,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Npgsql" Version="9.0.3" />
+    <PackageReference Include="StackExchange.Redis" Version="2.8.41" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.0" />
     <!-- 3.x line required for GHSA-2m69-gcr7-jv3q; lib 3.50.3 bundles SQLite >= 3.50.2 -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
@@ -28,5 +35,6 @@
 
   <ItemGroup>
     <Content Update="data\nse-trading-holidays.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="data\_chart-nifty.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

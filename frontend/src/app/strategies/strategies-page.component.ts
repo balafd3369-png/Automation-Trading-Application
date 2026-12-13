@@ -55,13 +55,16 @@ import { AuthService } from '../core/auth.service';
 import { BoardService } from '../core/board.service';
 import { TradingRefreshService } from '../core/trading-refresh.service';
 import { TradeTicketService } from '../core/trade-ticket.service';
-import { contextFromRecommendation } from '../core/trade-ticket.util';
+import { StrategyRecommendationBridgeService } from '../core/strategy-recommendation-bridge.service';
+import { StrategyStructureExecuteService } from '../core/strategy-structure-execute.service';
+import { canExecuteFullStructure } from '../core/strategy-structure-execute.util';
 
 import { PaperTradeHistoryItem, TradeHistoryRange } from '../core/board.models';
 
 import {
 
   buildCatalogPaperHistoryStrategyBreakdown,
+  buildPaperHistoryTrackTotals,
 
   filterCatalogPaperHistoryTrades,
 
@@ -76,6 +79,10 @@ import {
   PaperHistoryStrategyBreakdownRow,
 
   tradeMatchesCatalogStrategy,
+
+  inrMagnitudeInIndianWords,
+
+  inrProfitLossInIndianWords,
 
 } from '../core/trading-ui.util';
 
@@ -99,6 +106,10 @@ import {
 
   StrategyLiveRecommendation,
 
+  StrategyRecommendationOptionContract,
+
+  StrategyMonthlyStat,
+
   StrategyTrackRecordResponse,
 
   ZoneStrategyRolloutResponse,
@@ -116,6 +127,8 @@ export interface StrategySparkline {
 }
 
 import { StrategiesPageStore, StrategyPnlQuery } from './strategies-page.store';
+import { StrategyRecommendationPreviewComponent } from '../shared/strategy-recommendation-preview.component';
+import { PaperStrategySwitchesComponent } from '../shared/paper-strategy-switches.component';
 
 
 
@@ -125,7 +138,14 @@ import { StrategiesPageStore, StrategyPnlQuery } from './strategies-page.store';
 
   standalone: true,
 
-  imports: [DecimalPipe, FormsModule, NgTemplateOutlet, RouterLink],
+  imports: [
+    DecimalPipe,
+    FormsModule,
+    NgTemplateOutlet,
+    RouterLink,
+    StrategyRecommendationPreviewComponent,
+    PaperStrategySwitchesComponent,
+  ],
 
   templateUrl: './strategies-page.component.html',
 
@@ -137,10 +157,15 @@ import { StrategiesPageStore, StrategyPnlQuery } from './strategies-page.store';
 
 export class StrategiesPageComponent implements OnInit, OnChanges {
 
+  readonly inrProfitLossInIndianWords = inrProfitLossInIndianWords;
+  readonly inrMagnitudeInIndianWords = inrMagnitudeInIndianWords;
+
   private readonly board = inject(BoardService);
   readonly auth = inject(AuthService);
 
   private readonly tradeTickets = inject(TradeTicketService);
+  private readonly strategyOptionBridge = inject(StrategyRecommendationBridgeService);
+  private readonly strategyStructureExecute = inject(StrategyStructureExecuteService);
 
   private readonly store = inject(StrategiesPageStore);
 
@@ -163,13 +188,15 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
   feed: StrategyFeedResponse | null = null;
 
+  catalogEntries: StrategyCatalogEntry[] = [];
+
   trackRecord: StrategyTrackRecordResponse | null = null;
 
   zoneRollout: ZoneStrategyRolloutResponse | null = null;
 
   paperHistoryTrades: PaperTradeHistoryItem[] = [];
 
-  pnlRange: TradeHistoryRange = '1m';
+  pnlRange: TradeHistoryRange = '3m';
 
   pnlDateFrom: string | null = null;
 
@@ -177,7 +204,7 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
   pnlCustomDateOpen = false;
 
-  loading = true;
+  feedLoading = true;
 
   pnlLoading = true;
 
@@ -209,6 +236,12 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
     realizedPnl: 0,
 
+    peakLiveCapital: 0,
+
+    totalMaxRisk: 0,
+
+    totalMaxReward: 0,
+
   };
 
   zonePaperAutoRowsCache: ZoneStrategyRolloutRow[] = [];
@@ -216,12 +249,13 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
   zoneMonitorRowsCache: ZoneStrategyRolloutRow[] = [];
 
   liveRecommendationsCache: StrategyLiveRecommendation[] = [];
+  private readonly strategyRecContractCache = new Map<string, StrategyRecommendationOptionContract>();
 
 
 
   private readonly pnlQuery$ = new BehaviorSubject<StrategyPnlQuery>({
 
-    range: '1m',
+    range: '3m',
 
     from: null,
 
@@ -359,13 +393,15 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
     this.feed = this.store.snapshotFeed();
 
+    this.catalogEntries = this.store.snapshotCatalog();
+
     this.trackRecord = this.store.snapshotTrackRecord();
 
     this.zoneRollout = this.store.snapshotZoneRollout();
 
     this.error = this.store.snapshotFeedError();
 
-    this.loading = !this.feed;
+    this.feedLoading = !this.feed;
 
     this.refreshRolloutRows();
 
@@ -391,6 +427,14 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
 
     this.store
+      .watchCatalog()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((entries) => {
+        this.catalogEntries = entries;
+        this.cdr.markForCheck();
+      });
+
+    this.store
 
       .watchFeed()
 
@@ -404,7 +448,13 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
           this.error = feed ? '' : this.store.snapshotFeedError();
 
-          this.loading = false;
+          this.feedLoading = false;
+
+          if (feed?.strategies?.length) {
+            this.catalogEntries = feed.strategies;
+          } else {
+            this.catalogEntries = this.store.snapshotCatalog();
+          }
 
           this.refreshLiveRecommendations();
 
@@ -777,8 +827,10 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
         return 'Last 7 days (IST)';
       case '1m':
         return 'Last 1 month';
+      case '3m':
+        return 'Last 3 months';
       default:
-        return 'Last 1 month';
+        return 'Last 3 months';
     }
   }
 
@@ -956,18 +1008,29 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
 
 
-  monthlyStat(strategyId: string) {
-
-    return this.feed?.monthlyStats.find((s) => s.strategyId === strategyId);
-
+  monthlyStat(strategyId: string): StrategyMonthlyStat | undefined {
+    const fromFeed = this.feed?.monthlyStats.find((s) => s.strategyId === strategyId);
+    if (fromFeed) {
+      return fromFeed;
+    }
+    const row = this.trackRecord?.byStrategy.find((s) => s.strategyId === strategyId);
+    if (!row) {
+      return undefined;
+    }
+    return {
+      strategyId: row.strategyId,
+      strategyName: row.strategyName,
+      tradesThisMonth: row.trades,
+      closedTrades: row.closedTrades,
+      winningTrades: row.winningTrades,
+      realizedPnl: row.realizedPnl,
+      peakLiveCapital: row.peakLiveCapital,
+      winRatePercent: row.winRatePercent,
+    };
   }
 
-
-
   monthlyCount(strategyId: string): number {
-
-    return this.feed?.monthlyStats.find((s) => s.strategyId === strategyId)?.tradesThisMonth ?? 0;
-
+    return this.monthlyStat(strategyId)?.tradesThisMonth ?? 0;
   }
 
 
@@ -1015,9 +1078,7 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
 
 
   openTradeTicket(rec: StrategyLiveRecommendation): void {
-    this.tradeTickets.open(
-      contextFromRecommendation(rec.symbol, rec.direction, rec.entryPrice, 'PAPER'),
-    );
+    this.strategyOptionBridge.openTradeTicket(rec, 'PAPER');
     this.cdr.markForCheck();
   }
 
@@ -1082,6 +1143,7 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
     this.pnlBreakdown = buildCatalogPaperHistoryStrategyBreakdown(this.paperHistoryTrades);
 
     const closed = this.paperHistoryTrades.filter((t) => t.status === 'CLOSED');
+    const trackTotals = buildPaperHistoryTrackTotals(this.paperHistoryTrades);
 
     this.pnlSummary = {
 
@@ -1094,6 +1156,12 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
       openTrades: this.paperHistoryTrades.filter((t) => t.status === 'OPEN').length,
 
       realizedPnl: closed.reduce((sum, t) => sum + (t.pnl ?? 0), 0),
+
+      peakLiveCapital: trackTotals.peakLiveCapital,
+
+      totalMaxRisk: trackTotals.totalMaxRisk,
+
+      totalMaxReward: trackTotals.totalMaxReward,
 
     };
 
@@ -1114,7 +1182,30 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
   private refreshLiveRecommendations(): void {
 
     this.liveRecommendationsCache = this.feed?.liveNow ?? [];
+    for (const rec of this.liveRecommendationsCache) {
+      this.strategyOptionBridge.resolveContract(rec).subscribe((contract) => {
+        this.strategyRecContractCache.set(rec.id, contract);
+        this.cdr.markForCheck();
+      });
+    }
 
+  }
+
+  strategyRecContract(rec: StrategyLiveRecommendation): StrategyRecommendationOptionContract | undefined {
+    return this.strategyRecContractCache.get(rec.id);
+  }
+
+  canExecuteFullStructure(rec: StrategyLiveRecommendation): boolean {
+    return canExecuteFullStructure(rec, this.strategyRecContract(rec));
+  }
+
+  openExecuteFullStructure(rec: StrategyLiveRecommendation): void {
+    const contract = this.strategyRecContract(rec);
+    if (!contract || !this.canExecuteFullStructure(rec) || !this.auth.isAdmin) {
+      return;
+    }
+    this.strategyStructureExecute.open(rec, contract);
+    this.cdr.markForCheck();
   }
 
   readonly liveMonitorIndices = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX'];
@@ -1158,8 +1249,19 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
     return ranked[0] ?? null;
   }
 
+  feedUnavailableBanner(): boolean {
+    return !!this.store.snapshotFeedError() && !this.feed;
+  }
+
+  pnlSummaryWinRate(): number {
+    if (this.pnlSummary.closedTrades <= 0) {
+      return 0;
+    }
+    return (this.pnlSummary.winningTrades / this.pnlSummary.closedTrades) * 100;
+  }
+
   strategyStatusForCanonicalId(strategyId: string): StrategyOperationalStatus {
-    const item = this.feed?.strategies.find((row) => row.id === strategyId);
+    const item = this.catalogEntries.find((row) => row.id === strategyId);
     if (!item) {
       const row = this.pnlBreakdownRow(strategyId);
       if ((row?.open ?? 0) > 0) {
@@ -1206,11 +1308,11 @@ export class StrategiesPageComponent implements OnInit, OnChanges {
   }
 
   gapCatalogStrategies(): StrategyCatalogEntry[] {
-    return (this.feed?.strategies ?? []).filter((item) => catalogEntryIsGapStrategy(item));
+    return this.catalogEntries.filter((item) => catalogEntryIsGapStrategy(item));
   }
 
   coreCatalogStrategies(): StrategyCatalogEntry[] {
-    return (this.feed?.strategies ?? []).filter((item) => !catalogEntryIsGapStrategy(item));
+    return this.catalogEntries.filter((item) => !catalogEntryIsGapStrategy(item));
   }
 
   liveGapSignals(): StrategyLiveRecommendation[] {

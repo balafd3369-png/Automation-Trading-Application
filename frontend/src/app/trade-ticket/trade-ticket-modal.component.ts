@@ -30,12 +30,13 @@ import {
   validateTradingQuantity,
 } from '../core/trading-quantity.util';
 import { TradingRefreshService } from '../core/trading-refresh.service';
+import { StrategyRecommendationPreviewComponent } from '../shared/strategy-recommendation-preview.component';
 import { TradeTicketContext, TradeTicketStep } from './trade-ticket.models';
 
 @Component({
   selector: 'app-trade-ticket-modal',
   standalone: true,
-  imports: [DecimalPipe, FormsModule],
+  imports: [DecimalPipe, FormsModule, StrategyRecommendationPreviewComponent],
   templateUrl: './trade-ticket-modal.component.html',
   styleUrl: './trade-ticket-modal.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

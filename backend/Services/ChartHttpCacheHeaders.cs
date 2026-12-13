@@ -19,6 +19,14 @@ public static class ChartHttpCacheHeaders
         response.Headers["CDN-Cache-Control"] = $"max-age={maxAge}, stale-while-revalidate={stale}";
         response.Headers["Vary"] = "Accept-Encoding";
 
+        var read = ChartPlatformReadContext.CurrentContext;
+        if (read is not null)
+        {
+            response.Headers["X-Chart-Source"] = read.Source;
+            response.Headers["X-Chart-Data-Age"] = read.DataAgeSec.ToString();
+            ChartPlatformReadContext.Clear();
+        }
+
         if (chart.Candles.Count > 0)
         {
             var tail = chart.Candles[^1];

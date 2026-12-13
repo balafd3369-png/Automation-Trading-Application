@@ -4,6 +4,7 @@ using TradeWithBeast.Broker;
 using TradeWithBeast.Configuration;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
+using TradeWithBeast.Tests.Broker;
 
 namespace TradeWithBeast.Tests.Services;
 
@@ -93,7 +94,7 @@ public sealed class SystemHealthMonitoringTests
         SystemHealthStore store)
     {
         var market = new Phase1HealthMarketClient();
-        var brokers = new BrokerConnectionManager(market, new Phase1HealthOrderClient());
+        var brokers = BrokerConnectionTestKit.Connect(market, new Phase1HealthOrderClient());
         var board = new Phase1HealthBoardSource();
         var probes = new SystemHealthInfrastructureProbes(
             options,

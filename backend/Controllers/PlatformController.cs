@@ -32,6 +32,7 @@ public sealed class PlatformController : ControllerBase
         {
             futuresEnabled = _platform.FuturesEnabled,
             liveTradingEnabled = _live.Enabled,
+            liveTradingAllowed = _live.ServerAllowed,
             requireAuthentication = _identity.RequireAuthentication,
             allowAnonymousLocalUser = _identity.AllowAnonymousLocalUser,
             registrationMode = _identity.RegistrationMode,

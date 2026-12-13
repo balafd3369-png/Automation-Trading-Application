@@ -20,6 +20,7 @@ import {
 } from '../core/board.models';
 import { filterCatalogPaperHistoryTrades } from '../core/trading-ui.util';
 import {
+  StrategyCatalogEntry,
   StrategyFeedResponse,
   StrategyTrackRecordResponse,
   ZoneStrategyRolloutResponse,
@@ -43,6 +44,7 @@ export class StrategiesPageStore {
   private readonly board = inject(BoardService);
 
   private feedSnapshot: StrategyFeedResponse | null = null;
+  private catalogSnapshot: StrategyCatalogEntry[] = [];
   private trackRecordSnapshot: StrategyTrackRecordResponse | null = null;
   private zoneRolloutSnapshot: ZoneStrategyRolloutResponse | null = null;
   private readonly pnlSnapshots = new Map<string, PaperTradeHistoryItem[]>();
@@ -53,12 +55,20 @@ export class StrategiesPageStore {
   private readonly pnlReload$ = new Subject<StrategyPnlQuery>();
 
   private feed$?: Observable<StrategyFeedResponse | null>;
+  private catalog$?: Observable<StrategyCatalogEntry[]>;
   private trackRecord$?: Observable<StrategyTrackRecordResponse | null>;
   private zoneRollout$?: Observable<ZoneStrategyRolloutResponse | null>;
   private readonly pnlStreams = new Map<string, Observable<PaperTradeHistoryItem[]>>();
 
   snapshotFeed(): StrategyFeedResponse | null {
     return this.feedSnapshot;
+  }
+
+  snapshotCatalog(): StrategyCatalogEntry[] {
+    if (this.feedSnapshot?.strategies?.length) {
+      return this.feedSnapshot.strategies;
+    }
+    return this.catalogSnapshot;
   }
 
   snapshotTrackRecord(): StrategyTrackRecordResponse | null {
@@ -93,8 +103,7 @@ export class StrategiesPageStore {
         exhaustMap(() =>
           this.board.strategyFeed().pipe(
             catchError(() => {
-              this.feedErrorSnapshot =
-                'Live strategy feed unavailable. Is the backend on port 45211?';
+              this.feedErrorSnapshot = 'Strategy feed temporarily unavailable';
               return of(null);
             }),
           ),
@@ -110,6 +119,28 @@ export class StrategiesPageStore {
       );
     }
     return this.feed$;
+  }
+
+  /** Static catalog when live feed is down (`GET /api/strategies`). */
+  watchCatalog(): Observable<StrategyCatalogEntry[]> {
+    if (!this.catalog$) {
+      this.catalog$ = interval(60_000).pipe(
+        startWith(0),
+        exhaustMap(() =>
+          this.board.strategies().pipe(
+            catchError(() => of([] as StrategyCatalogEntry[])),
+          ),
+        ),
+        map((entries) => {
+          if (entries.length) {
+            this.catalogSnapshot = entries;
+          }
+          return this.snapshotCatalog();
+        }),
+        shareReplay({ bufferSize: 1, refCount: true }),
+      );
+    }
+    return this.catalog$;
   }
 
   watchTrackRecord(): Observable<StrategyTrackRecordResponse | null> {

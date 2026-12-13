@@ -1,0 +1,55 @@
+<section
+  class="strategy-rec-preview"
+  [class.strategy-rec-preview--compact]="compact"
+  aria-label="Strategy structure"
+>
+  <header class="strategy-rec-preview-head">
+    <h4 class="strategy-rec-preview-title">{{ summaryTitle() }}</h4>
+    @if (headline && !compact) {
+      <p class="strategy-rec-preview-headline">{{ headline }}</p>
+    }
+    @if (multiLeg) {
+      <span class="strategy-rec-preview-badge">{{ legs.length || summaryLegLines().length }} legs</span>
+    }
+  </header>
+  @if (legRows().length) {
+    <table class="strategy-rec-preview-table" role="table">
+      <thead>
+        <tr>
+          <th scope="col">Leg</th>
+          <th scope="col">Side</th>
+          <th scope="col">Right</th>
+          <th scope="col">Strike</th>
+          <th scope="col">Expiry</th>
+          <th scope="col">Qty</th>
+          <th scope="col">Premium</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (leg of legRows(); track $index) {
+          <tr [class.strategy-rec-preview-primary]="isPrimaryLeg($index)">
+            <td>{{ leg.underlying }}</td>
+            <td [class.up]="leg.side === 'BUY'" [class.down]="leg.side === 'SELL'">{{ leg.side }}</td>
+            <td>{{ leg.optionRight || '—' }}</td>
+            <td>{{ leg.strike != null ? leg.strike : '—' }}</td>
+            <td>{{ leg.expiryYmd || '—' }}</td>
+            <td>{{ leg.quantity }}</td>
+            <td>{{ leg.premium | number: '1.2-2' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  } @else if (summaryLegLines().length) {
+    <ul class="strategy-rec-preview-lines">
+      @for (line of summaryLegLines(); track line) {
+        <li>{{ line }}</li>
+      }
+    </ul>
+  }
+  @if (showTicketNote && multiLeg) {
+    <p class="strategy-rec-preview-note" role="note">
+      This ticket places one leg only. Full multi-leg structure is shown for visibility; use
+      <strong>Execute paper trade</strong> on Strategies for engine admission of all legs.
+    </p>
+  }
+</section>

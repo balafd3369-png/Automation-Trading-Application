@@ -3,6 +3,7 @@ import {
   ManualInstrumentType,
   ManualTransactionType,
 } from '../core/manual-trading.models';
+import { StrategyRecommendationLeg } from '../core/strategies.models';
 
 export interface TradeTicketPositionContext {
   tradeId: string;
@@ -11,6 +12,15 @@ export interface TradeTicketPositionContext {
   currentPrice: number;
   pnl: number;
   direction: string;
+}
+
+export interface TradeTicketStrategyPreview {
+  strategyName: string;
+  headline?: string;
+  structureSummary: string[];
+  legs: StrategyRecommendationLeg[];
+  multiLeg: boolean;
+  primaryLegIndex: number | null;
 }
 
 export interface TradeTicketContext {
@@ -27,6 +37,8 @@ export interface TradeTicketContext {
   expiry?: string | null;
   executionMode?: ManualExecutionMode;
   position?: TradeTicketPositionContext | null;
+  /** Full engine leg structure for strategy-sourced tickets (display only). */
+  strategyPreview?: TradeTicketStrategyPreview | null;
 }
 
 export type TradeTicketStep = 'form' | 'preview';

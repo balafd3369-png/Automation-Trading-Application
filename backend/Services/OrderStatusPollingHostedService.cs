@@ -82,14 +82,18 @@ public sealed class OrderStatusPollingHostedService : BackgroundService
             PollLive(order, brokerBook);
         }
 
-        foreach (var manual in _history.ListNonTerminalManualLiveOrders())
+        foreach (var userId in _history.ListUsersWithNonTerminalManualLiveOrders())
         {
-            if (string.IsNullOrWhiteSpace(manual.BrokerOrderId))
+            using var _ = _history.RunAsUser(userId);
+            foreach (var manual in _history.ListNonTerminalManualLiveOrders())
             {
-                continue;
-            }
+                if (string.IsNullOrWhiteSpace(manual.BrokerOrderId))
+                {
+                    continue;
+                }
 
-            PollManual(manual, brokerBook);
+                PollManual(manual, brokerBook);
+            }
         }
     }
 

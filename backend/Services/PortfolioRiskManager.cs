@@ -32,7 +32,7 @@ public sealed class PortfolioRiskManager
         decimal? brokerAvailableFunds = null)
     {
         var rejections = new List<string>();
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(now, ist);
         if (local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday
             || local.TimeOfDay < new TimeSpan(9, 20, 0)

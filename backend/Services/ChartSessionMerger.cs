@@ -6,7 +6,7 @@ namespace TradeWithBeast.Services;
 
 public static class ChartSessionMerger
 {
-    private static readonly TimeZoneInfo Ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static readonly TimeZoneInfo Ist = IndiaStandardTime.Zone;
 
     public static DateTime IstToday()
         => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Ist).Date;
@@ -76,6 +76,19 @@ public static class ChartSessionMerger
     {
         var sessionStart = timeIst.Date.AddHours(9).AddMinutes(15);
         var minutesFromSession = Math.Max(0, (int)(timeIst - sessionStart).TotalMinutes);
+        var bucketIndex = minutesFromSession / stepMinutes;
+        var bucketLocal = sessionStart.AddMinutes(bucketIndex * stepMinutes);
+        return new DateTimeOffset(bucketLocal, Ist.GetUtcOffset(bucketLocal));
+    }
+
+    /// <summary>Bucket start relative to a caller-supplied session open (in minutes-from-midnight).</summary>
+    /// <param name="sessionStartMinutes">Session open in minutes from midnight, e.g. 9*60+15 for NSE, 9*60 for MCX.</param>
+    public static DateTimeOffset BucketStartIstForSession(DateTimeOffset timeIst, int stepMinutes, int sessionStartMinutes)
+    {
+        var sessionStart = timeIst.Date
+            .AddHours(sessionStartMinutes / 60)
+            .AddMinutes(sessionStartMinutes % 60);
+        var minutesFromSession = Math.Max(0, (int)(timeIst.DateTime - sessionStart).TotalMinutes);
         var bucketIndex = minutesFromSession / stepMinutes;
         var bucketLocal = sessionStart.AddMinutes(bucketIndex * stepMinutes);
         return new DateTimeOffset(bucketLocal, Ist.GetUtcOffset(bucketLocal));
@@ -164,6 +177,21 @@ public static class ChartSessionMerger
             .ToList();
     }
 
+    /// <summary>Drop any bar after the last cash session that may have traded (no Sat/Sun/holiday/future).</summary>
+    public static List<ChartBar> TrimIntradayAfterLastTradedSession(IReadOnlyList<ChartBar> bars)
+    {
+        if (bars.Count == 0)
+        {
+            return [];
+        }
+
+        var lastSession = NseCashSession.LastTradedSessionDate();
+        return bars
+            .Where(b => NseCashSession.BarIstDate(b.Time) <= lastSession)
+            .OrderBy(b => b.Time)
+            .ToList();
+    }
+
     /// <summary>Drop weekend/holiday intraday bars and today's phantom session when the exchange is closed.</summary>
     public static List<ChartBar> FilterIntradayToTradingCalendar(IReadOnlyList<ChartBar> bars)
     {
@@ -195,7 +223,7 @@ public static class ChartSessionMerger
 
     public static List<ChartBar> BuildCurrentBar(SymbolSnapshot snap, string interval, decimal liveLast)
     {
-        if (liveLast <= 0)
+        if (liveLast <= 0 || !NseCashSession.IsLiveIntradayWindowNow())
         {
             return [];
         }
@@ -270,4 +298,155 @@ public static class ChartSessionMerger
 
     public static List<ChartBar> EnsureInterval(IReadOnlyList<ChartBar> bars, string interval) =>
         NeedsResample(bars, interval) ? ResampleBars(bars, interval) : bars.OrderBy(b => b.Time).ToList();
+
+    /// <summary>Timescale/Platform reads: trading calendar + session window + interval alignment.</summary>
+    /// <param name="symbol">Optional symbol name; when recognised as an MCX commodity, MCX session rules are applied.</param>
+    public static List<ChartBar> SanitizePlatformChartBars(IReadOnlyList<ChartBar> bars, string interval, string symbol = "")
+    {
+        if (bars.Count == 0)
+        {
+            return [];
+        }
+
+        if (interval.Equals("day", StringComparison.OrdinalIgnoreCase))
+        {
+            return bars.OrderBy(b => b.Time).ToList();
+        }
+
+        if (TradeWithBeast.Services.MarketData.CommodityUniverse.IsCommodity(symbol))
+        {
+            return SanitizePlatformChartBarsForMcx(bars, interval);
+        }
+
+        var list = bars.OrderBy(b => b.Time).ToList();
+        list = FilterIntradayToTradingCalendar(list);
+        list = TrimIntradayBarsBeforeSessionOpen(list);
+        list = TrimIntradayAfterLastTradedSession(list);
+        list = EnsureInterval(list, interval);
+        list = list.Select(b => ChartBarSanitizer.ClampWicks(b, interval)).ToList();
+        // Strip broker-generated phantom bars: trailing end-of-session bars where the broker
+        // fills untraded minutes with the last-known price (all OHLC identical, hairline range).
+        list = StripTrailingPhantomBars(list);
+        return list;
+    }
+
+    /// <summary>
+    /// Removes trailing "phantom" candles injected by the broker for untraded periods at session end.
+    /// A phantom bar is one where the broker simply repeats the last known price as OHLC, creating
+    /// a hairline candle with |High−Low| ≤ 0.1 AND the bar is identical to its predecessor.
+    /// We strip consecutive runs of such bars from the TAIL of the last session only, preserving
+    /// all genuine doji candles in the body of the chart.
+    /// </summary>
+    public static List<ChartBar> StripTrailingPhantomBars(List<ChartBar> bars)
+    {
+        if (bars.Count < 2)
+        {
+            return bars;
+        }
+
+        // Only strip tail bars from the latest IST date in the chart.
+        var nowIst    = IstNow();
+        var lastIstDate = NseCashSession.BarIstDate(bars[^1].Time);
+
+        // Don't strip anything from fully-historical sessions (older than today).
+        if (lastIstDate < DateOnly.FromDateTime(nowIst.Date))
+        {
+            return bars;
+        }
+
+        // A bar is a phantom if it is completely flat (H−L ≤ 0.10) AND identical to its predecessor.
+        // We also require at least 2 consecutive matches so a genuine lone doji is never removed.
+        var cutIndex = bars.Count;
+        for (var i = bars.Count - 1; i >= 1; i--)
+        {
+            var cur  = bars[i];
+            var prev = bars[i - 1];
+
+            // Must be from the last session date.
+            if (NseCashSession.BarIstDate(cur.Time) != lastIstDate)
+            {
+                break;
+            }
+
+            var range = cur.High - cur.Low;
+            var isFlat = range <= 0.10m
+                && cur.Open  == prev.Close          // opens at previous close (forward-fill)
+                && cur.Open  == cur.Close           // body-less
+                && Math.Abs(cur.High - cur.Open) <= 0.10m
+                && Math.Abs(cur.Low  - cur.Open) <= 0.10m;
+
+            if (isFlat)
+            {
+                cutIndex = i;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        // Only strip if 2+ consecutive phantoms were found (never strip a lone doji).
+        if (cutIndex <= bars.Count - 2)
+        {
+            return bars.GetRange(0, cutIndex);
+        }
+
+        return bars;
+    }
+
+    // ── MCX commodity helpers ────────────────────────────────────────────
+
+    /// <summary>
+    /// Sanitize Platform chart bars for MCX commodities (09:00–23:30 session, Mon–Fri, no NSE holiday list).
+    /// </summary>
+    private static List<ChartBar> SanitizePlatformChartBarsForMcx(IReadOnlyList<ChartBar> bars, string interval)
+    {
+        if (bars.Count == 0)
+        {
+            return [];
+        }
+
+        if (interval.Equals("day", StringComparison.OrdinalIgnoreCase))
+        {
+            return bars.OrderBy(b => b.Time).ToList();
+        }
+
+        var list = bars
+            .Where(b => McxTradingSession.IsAllowedIntradayBarUnix(b.Time))
+            .OrderBy(b => b.Time)
+            .ToList();
+
+        list = EnsureIntervalForSession(list, interval, McxTradingSession.SessionOpenMinutes);
+        list = list.Select(b => ChartBarSanitizer.ClampWicks(b, interval)).ToList();
+        return list;
+    }
+
+    private static List<ChartBar> ResampleBarsForSession(IReadOnlyList<ChartBar> bars, string interval, int sessionStartMinutes)
+    {
+        if (interval is "minute" or "day" || bars.Count == 0)
+        {
+            return bars.OrderBy(b => b.Time).ToList();
+        }
+
+        var step = StepMinutes(interval);
+        return bars
+            .GroupBy(b =>
+                BucketStartIstForSession(
+                    TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(b.Time), Ist),
+                    step,
+                    sessionStartMinutes)
+                    .ToUnixTimeSeconds())
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var rows = g.OrderBy(b => b.Time).ToList();
+                return new ChartBar(g.Key, rows[0].Open, rows.Max(r => r.High), rows.Min(r => r.Low), rows[^1].Close);
+            })
+            .ToList();
+    }
+
+    private static List<ChartBar> EnsureIntervalForSession(IReadOnlyList<ChartBar> bars, string interval, int sessionStartMinutes) =>
+        NeedsResample(bars, interval)
+            ? ResampleBarsForSession(bars, interval, sessionStartMinutes)
+            : bars.OrderBy(b => b.Time).ToList();
 }

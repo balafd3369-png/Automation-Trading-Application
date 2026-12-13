@@ -1,0 +1,11 @@
+{
+  "description": "Ticks after 15:30 IST must not produce live intraday bars (session closed)",
+  "interval": "5minute",
+  "todayOpen": 25800.0,
+  "sessionDate": "2026-11-20",
+  "ticks": [
+    { "timeIst": "2026-11-20T15:31:00+05:30", "last": 25950.0 },
+    { "timeIst": "2026-11-20T15:35:00+05:30", "last": 25948.0 }
+  ],
+  "expectedBars": []
+}

@@ -3,6 +3,8 @@
     <p class="paper-action-msg">{{ paperMessage }}</p>
   }
 
+  <app-paper-strategy-switches />
+
   <details class="zone-rollout-board" aria-label="Strategies auto traded">
     <summary class="zone-rollout-summary">
       <span class="zone-rollout-summary-title">Strategies Auto Traded</span>
@@ -163,9 +165,8 @@
           <span class="strategy-pnl-period">{{ pnlPeriodLabel() }}</span>
         </div>
         <p>
-          <span class="strategy-scope-badge strategy-scope-badge--personal" title="Your account only">MY ACCOUNT</span>
-          Strategy paper trades linked to <strong>your</strong> login for the selected period (separate from the platform GLOBAL track record further down).
-          Zero means you had no strategy paper trades in this range.
+          <span class="strategy-scope-badge strategy-scope-badge--platform" title="Shared platform paper ledger for testing">PLATFORM PAPER</span>
+          Strategy paper agent profits and losses for the selected period — visible to every logged-in user during testing. Use <strong>1 Day / 1 Week / 1 Month</strong> or <strong>Custom date</strong> to change the range.
         </p>
       </div>
       <div class="strategy-pnl-range-block">
@@ -173,6 +174,7 @@
           <button type="button" [class.active]="pnlRange === 'today' && !pnlDateFilterActive()" (click)="setPnlRange('today')">1 Day</button>
           <button type="button" [class.active]="pnlRange === '1w' && !pnlDateFilterActive()" (click)="setPnlRange('1w')">1 Week</button>
           <button type="button" [class.active]="pnlRange === '1m' && !pnlDateFilterActive()" (click)="setPnlRange('1m')">1 Month</button>
+          <button type="button" [class.active]="pnlRange === '3m' && !pnlDateFilterActive()" (click)="setPnlRange('3m')">3 Months</button>
           <button
             type="button"
             class="strategy-pnl-range-custom"
@@ -246,6 +248,13 @@
           [class.down]="pnlSummary.realizedPnl < 0"
           [class.flat]="pnlSummary.realizedPnl === 0"
         >₹{{ pnlSummary.realizedPnl | number: '1.2-2' }}</span>
+        @if (inrProfitLossInIndianWords(pnlSummary.realizedPnl); as pnlWords) {
+          <span
+            class="strategy-pnl-realized-words"
+            [class.up]="pnlSummary.realizedPnl > 0"
+            [class.down]="pnlSummary.realizedPnl < 0"
+          >{{ pnlWords }}</span>
+        }
       </div>
       <div class="strategy-pnl-stat">
         <span class="strategy-pnl-stat-label">Closed</span>
@@ -262,6 +271,37 @@
       <div class="strategy-pnl-stat">
         <span class="strategy-pnl-stat-label">Open</span>
         <span class="strategy-pnl-stat-value">{{ pnlSummary.openTrades }}</span>
+      </div>
+      <div class="strategy-pnl-stat">
+        <span class="strategy-pnl-stat-label">Win rate</span>
+        <span class="strategy-pnl-stat-value">
+          @if (pnlSummary.closedTrades > 0) {
+            {{ pnlSummaryWinRate() | number: '1.0-1' }}%
+          } @else {
+            —
+          }
+        </span>
+      </div>
+      <div class="strategy-pnl-stat">
+        <span class="strategy-pnl-stat-label">Peak capital</span>
+        <span class="strategy-pnl-stat-value">₹{{ pnlSummary.peakLiveCapital | number: '1.0-0' }}</span>
+        @if (inrMagnitudeInIndianWords(pnlSummary.peakLiveCapital); as capWords) {
+          <span class="strategy-pnl-stat-sub">{{ capWords }}</span>
+        }
+      </div>
+      <div class="strategy-pnl-stat">
+        <span class="strategy-pnl-stat-label">Max loss (sum)</span>
+        <span class="strategy-pnl-stat-value down">₹{{ pnlSummary.totalMaxRisk | number: '1.0-0' }}</span>
+        @if (inrMagnitudeInIndianWords(pnlSummary.totalMaxRisk); as riskWords) {
+          <span class="strategy-pnl-stat-sub down">{{ riskWords }} at risk</span>
+        }
+      </div>
+      <div class="strategy-pnl-stat">
+        <span class="strategy-pnl-stat-label">Max profit (sum)</span>
+        <span class="strategy-pnl-stat-value up">₹{{ pnlSummary.totalMaxReward | number: '1.0-0' }}</span>
+        @if (inrMagnitudeInIndianWords(pnlSummary.totalMaxReward); as rewardWords) {
+          <span class="strategy-pnl-stat-sub up">{{ rewardWords }} profit</span>
+        }
       </div>
     </div>
     @if (pnlRangeNote) {
@@ -378,12 +418,14 @@
       }
   </section>
 
-  @if (loading && !feed) {
-    <p class="strategies-msg">Scanning market for strategy setups…</p>
-  } @else if (error && !feed) {
-    <p class="strategies-msg strategies-error">{{ error }}</p>
-  } @else {
-    <section class="live-section live-section-compact" aria-label="Live recommendations">
+  @if (feedUnavailableBanner()) {
+    <p class="strategies-feed-banner strategies-msg" role="status">Strategy feed temporarily unavailable</p>
+  }
+
+  <section class="live-section live-section-compact" aria-label="Live recommendations">
+    @if (feedLoading && !feed) {
+      <p class="strategies-msg" aria-busy="true">Scanning market for strategy setups…</p>
+    } @else {
       <header class="live-section-head">
         <h2>Live now</h2>
         <span class="live-section-meta">Updated {{ feedUpdatedLabel() }} · {{ liveRecommendationsCache.length }} signal{{ liveRecommendationsCache.length === 1 ? '' : 's' }}</span>
@@ -443,6 +485,7 @@
           </div>
         }
       }
+    }
     </section>
 
     <ng-template #liveRecCard let-rec="rec">
@@ -453,6 +496,18 @@
           <span class="live-symbol">{{ rec.symbol }} · {{ rec.direction }}</span>
         </header>
         <p class="live-headline">{{ rec.headline }}</p>
+        @if (strategyRecContract(rec); as contract) {
+          @if (contract.legs.length || contract.structureSummary.length) {
+            <app-strategy-recommendation-preview
+              [strategyName]="contract.strategyName"
+              [headline]="rec.headline"
+              [structureSummary]="contract.structureSummary"
+              [legs]="contract.legs"
+              [multiLeg]="contract.multiLeg"
+              [primaryLegIndex]="contract.primaryLegIndex"
+            />
+          }
+        }
         <ul class="live-why">
           @for (line of rec.whyNow; track line) {
             <li>{{ line }}</li>
@@ -472,19 +527,30 @@
           <button type="button" class="paper-trade-btn paper-trade-btn--ticket" (click)="openTradeTicket(rec)">
             Trade ticket
           </button>
-          <button
-            type="button"
-            class="paper-trade-btn"
-            [disabled]="paperBusy || !rec.canPaperTrade || !auth.isAdmin"
-            (click)="takePaperTrade(rec)"
-          >
-            Execute paper trade
-          </button>
+          @if (canExecuteFullStructure(rec)) {
+            <button
+              type="button"
+              class="paper-trade-btn paper-trade-btn--structure"
+              [disabled]="paperBusy || !rec.canPaperTrade || !auth.isAdmin"
+              (click)="openExecuteFullStructure(rec)"
+            >
+              Execute full structure (paper)
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="paper-trade-btn"
+              [disabled]="paperBusy || !rec.canPaperTrade || !auth.isAdmin"
+              (click)="takePaperTrade(rec)"
+            >
+              Execute paper trade
+            </button>
+          }
         </div>
       </article>
     </ng-template>
 
-    @if (trackRecord) {
+  @if (trackRecord) {
       <section class="month-track month-track--global" aria-label="Platform strategy track record">
         <header class="month-track-head">
           <div class="month-track-title-row">
@@ -548,9 +614,9 @@
           </details>
         }
       </section>
-    }
+  }
 
-    <section class="strategy-tracker gap-strategies-tracker" aria-label="Gap strategies">
+  <section class="strategy-tracker gap-strategies-tracker" aria-label="Gap strategies">
       <header class="strategy-tracker-head">
         <h2 class="gap-strategies-head">Gap down · gap up</h2>
         <span>{{ gapCatalogStrategies().length }} gap playbook{{ gapCatalogStrategies().length === 1 ? '' : 's' }}</span>
@@ -567,9 +633,9 @@
           <p class="strategies-msg">Gap strategies will appear here (e.g. failed rally → gap down).</p>
         }
       </div>
-    </section>
+  </section>
 
-    <section class="strategy-tracker" aria-label="Zone and session strategies">
+  <section class="strategy-tracker" aria-label="Zone and session strategies">
       <header class="strategy-tracker-head">
         <h2>Zone &amp; session strategies</h2>
         <span>{{ coreCatalogStrategies().length }} in catalog</span>
@@ -584,9 +650,9 @@
           </article>
         }
       </div>
-    </section>
+  </section>
 
-    <ng-template #strategyRichCardBody let-item="item" let-status="status" let-periodRow="periodRow" let-spark="spark">
+  <ng-template #strategyRichCardBody let-item="item" let-status="status" let-periodRow="periodRow" let-spark="spark">
       <header class="strategy-rich-card-head">
         <div>
           <button type="button" class="strategy-rich-card-name" (click)="openStrategyCommandCenter(item.id)">{{ item.name }}</button>
@@ -651,6 +717,5 @@
           }
         </div>
       }
-    </ng-template>
-  }
+  </ng-template>
 </section>

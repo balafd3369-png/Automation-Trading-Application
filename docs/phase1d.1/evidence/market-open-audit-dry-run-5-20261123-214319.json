@@ -1,0 +1,98 @@
+{
+    "checkpoint":  "dry-run-5",
+    "rows":  [
+                 {
+                     "symbol":  "NIFTY",
+                     "boardLast":  25180,
+                     "todayOpen":  25929.15,
+                     "zonesVerified":  true,
+                     "zoneSource":  "dhan-daily",
+                     "zoneFail":  null,
+                     "b2":  25661.53,
+                     "b1":  25868.95,
+                     "sLevel":  25694.37,
+                     "s1":  25637.18,
+                     "s2":  25225.0,
+                     "chartSource":  "Platform",
+                     "first5mOpen":  25798.05,
+                     "first5mTime":  1795167300,
+                     "last5mClose":  25361.2,
+                     "chartLast":  25361.2,
+                     "priceParity":  "FAIL",
+                     "completeness":  "PASS",
+                     "compDetail":  "75/75 Pass",
+                     "compPct":  100,
+                     "chart":  "PASS",
+                     "zones":  "PASS",
+                     "overall":  "FAIL"
+                 },
+                 {
+                     "symbol":  "BANKNIFTY",
+                     "boardLast":  51290,
+                     "todayOpen":  65012.05,
+                     "zonesVerified":  false,
+                     "zoneSource":  "",
+                     "zoneFail":  "today-open-off-scale",
+                     "b2":  0,
+                     "b1":  0,
+                     "sLevel":  0,
+                     "s1":  0,
+                     "s2":  0,
+                     "chartSource":  "Platform",
+                     "first5mOpen":  64656.65,
+                     "first5mTime":  1795167300,
+                     "last5mClose":  62646.35,
+                     "chartLast":  62646.35,
+                     "priceParity":  "FAIL",
+                     "completeness":  "PASS",
+                     "compDetail":  "75/75 Pass",
+                     "compPct":  100,
+                     "chart":  "PASS",
+                     "zones":  "FAIL",
+                     "overall":  "FAIL"
+                 }
+             ],
+    "summary":  {
+                    "pass":  0,
+                    "fail":  2,
+                    "warn":  0
+                },
+    "zoneFailures":  [
+                         {
+                             "name":  "BANKNIFTY",
+                             "issue":  "zonesVerified=false",
+                             "reason":  "today-open-off-scale"
+                         },
+                         {
+                             "name":  "TCS",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "INFY",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "SBIN",
+                             "issue":  "zonesVerified=false",
+                             "reason":  "today-open-off-scale"
+                         },
+                         {
+                             "name":  "ITC",
+                             "issue":  "formula-mismatch",
+                             "reason":  null
+                         },
+                         {
+                             "name":  "IDFCFIRSTB",
+                             "issue":  "missing-ohlc",
+                             "reason":  null
+                         }
+                     ],
+    "zoneHealth":  {
+                       "verified":  68,
+                       "oracleHealthy":  true,
+                       "failed":  2
+                   },
+    "capturedAtUtc":  "2026-11-23T16:13:19.6371969Z"
+}

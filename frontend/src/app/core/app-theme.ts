@@ -71,6 +71,9 @@ export interface AppThemeSelection {
 
 export const APP_THEME_STORAGE_KEY = 'twb-app-theme';
 
+/** Initial theme for new sessions and when no valid saved preference exists (Arctic Light). */
+export const APP_THEME_DEFAULT_PRESET_ID: AppThemePresetId = 'white';
+
 /** High-contrast chart surface (broker-style light pane); independent of app chrome theme. */
 export const CHART_READABILITY_SURFACE = {
   chartBg: '#ffffff',
@@ -78,7 +81,16 @@ export const CHART_READABILITY_SURFACE = {
   chartText: '#2a2e39',
   crosshair: '#787b86',
   fontFamily: '"DM Sans", "Segoe UI", system-ui, -apple-system, sans-serif',
-  fontSize: 12,
+  fontSize: 13,
+} as const;
+
+/** Default horizontal density — lower = narrower candles, more bars on screen. */
+export const CHART_TIME_SCALE_DEFAULTS = {
+  barSpacing: 6,
+  minBarSpacing: 2.5,
+  rightOffset: 5,
+  scaleMargins: { top: 0.1, bottom: 0.1 },
+  priceScaleMinimumWidth: 78,
 } as const;
 
 export type ChartReadabilitySurface = {
@@ -263,7 +275,8 @@ export function lightweightChartDisplayOptions(
     },
     rightPriceScale: {
       borderColor: surface.chartGrid,
-      scaleMargins: { top: 0.08, bottom: 0.08 },
+      scaleMargins: { ...CHART_TIME_SCALE_DEFAULTS.scaleMargins },
+      minimumWidth: CHART_TIME_SCALE_DEFAULTS.priceScaleMinimumWidth,
     },
     timeScale: {
       borderColor: surface.chartGrid,
@@ -494,7 +507,7 @@ export function loadThemeSelection(): AppThemeSelection {
   try {
     const raw = localStorage.getItem(APP_THEME_STORAGE_KEY);
     if (!raw) {
-      return { presetId: 'default' };
+      return { presetId: APP_THEME_DEFAULT_PRESET_ID };
     }
     const parsed = JSON.parse(raw) as AppThemeSelection;
     if (parsed.presetId === 'custom' && parsed.customBg) {
@@ -506,7 +519,7 @@ export function loadThemeSelection(): AppThemeSelection {
   } catch {
     /* ignore */
   }
-  return { presetId: 'default' };
+  return { presetId: APP_THEME_DEFAULT_PRESET_ID };
 }
 
 export function saveThemeSelection(selection: AppThemeSelection): void {
@@ -543,7 +556,7 @@ function isLightPalette(palette: AppThemePalette): boolean {
 
 export function applyThemePalette(
   palette: AppThemePalette,
-  presetId: AppThemeSelection['presetId'] = 'default',
+  presetId: AppThemeSelection['presetId'] = APP_THEME_DEFAULT_PRESET_ID,
 ): void {
   const root = document.documentElement;
   root.classList.add('twb-theme-instant');

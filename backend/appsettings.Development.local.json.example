@@ -1,0 +1,7 @@
+{
+  "Dhan": {
+    "Enabled": true,
+    "ClientId": "YOUR_DHAN_CLIENT_ID",
+    "AccessToken": "PASTE_NEW_TOKEN_HERE"
+  }
+}

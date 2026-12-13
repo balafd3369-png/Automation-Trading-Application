@@ -216,7 +216,7 @@ public static class HourEngulfFailureProfiler
             })
             .ToList();
 
-    private static TimeZoneInfo IndiaTz() => TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static TimeZoneInfo IndiaTz() => IndiaStandardTime.Zone;
 
     private static DateOnly IstDate(TimeZoneInfo ist, long unixSeconds) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(unixSeconds), ist).DateTime);

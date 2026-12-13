@@ -1,0 +1,26 @@
+chart-load-scenarios k6 summary — 2026-12-01T03:18:56.639Z
+vus=1 duration=60s symbols=NIFTY,BANKNIFTY,FINNIFTY
+base=http://127.0.0.1:45211
+
+chart_load_ms:
+{
+  "max": 35131,
+  "p(90)": 35129.8,
+  "p(95)": 35130.4,
+  "avg": 23422,
+  "min": 10,
+  "med": 35125
+}
+
+http_req_failed:
+{
+  "rate": 0,
+  "passes": 0,
+  "fails": 3
+}
+
+http_reqs:
+{
+  "count": 3,
+  "rate": 0.04233321686571672
+}

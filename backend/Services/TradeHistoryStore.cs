@@ -39,6 +39,10 @@ public sealed class TradeHistoryStore
 
     public string StrategyEngineUserId => _systemIdentity.StrategyEngineUserId;
 
+    /// <summary>User id used for strategy paper P&amp;L queries (shared platform ledger in testing).</summary>
+    public string StrategyPaperPnlUserId =>
+        _systemIdentity.SharedStrategyPaperPnl ? StrategyEngineUserId : ActiveUserId;
+
     public IDisposable RunAsUser(string userId) => new UserScope(ScopedUserId, userId);
 
     public TradeHistoryStore(IConfiguration configuration, ILogger<TradeHistoryStore> log)
@@ -399,7 +403,7 @@ public sealed class TradeHistoryStore
     public StrategyTrackRecordResponse QueryStrategyTrackRecord(DateTimeOffset now)
     {
         var from = StartOfIstMonth(now);
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(now, ist);
         var monthLabel = local.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
         lock (_gate)
@@ -471,7 +475,6 @@ public sealed class TradeHistoryStore
         command.CommandText =
             """
             SELECT id,status,strategy,underlying,direction,stop_loss,target,max_risk,max_reward,capital_required,pnl,exit_reason,
-                   (SELECT reason FROM paper_trade_events e WHERE e.trade_id=paper_trades.id AND e.event_type='PROPOSED' ORDER BY e.created_at ASC LIMIT 1),
                    created_at,opened_at,closed_at,COALESCE(trade_source,'STRATEGY')
             FROM paper_trades
             WHERE user_id=$user
@@ -482,37 +485,11 @@ public sealed class TradeHistoryStore
               )
             ORDER BY created_at DESC;
             """;
-        Add(command, "$user", ActiveUserId);
+        Add(command, "$user", StrategyPaperPnlUserId);
         Add(command, "$from", UtcText(from));
         Add(command, "$to", UtcText(to));
-        var rows = new List<(string Id, string Status, string Strategy, string Underlying, string Direction,
-            decimal Stop, decimal Target, decimal Risk, decimal Reward, decimal Capital, decimal? Pnl, string? Reason,
-            string? EntryReason, DateTimeOffset Created, DateTimeOffset? Opened, DateTimeOffset? Closed, string TradeSource)>();
-        using (var reader = command.ExecuteReader())
-        {
-            while (reader.Read())
-            {
-                rows.Add((
-                    reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                    reader.GetString(4), DecimalValue(reader, 5) ?? 0, DecimalValue(reader, 6) ?? 0,
-                    DecimalValue(reader, 7) ?? 0, DecimalValue(reader, 8) ?? 0,
-                    DecimalValue(reader, 9) ?? 0, DecimalValue(reader, 10), reader.IsDBNull(11) ? null : reader.GetString(11),
-                    reader.IsDBNull(12) ? null : reader.GetString(12),
-                    DateTimeOffset.Parse(reader.GetString(13), CultureInfo.InvariantCulture),
-                    DateValue(reader, 14), DateValue(reader, 15),
-                    reader.IsDBNull(16) ? TradeSourceWire.Strategy : reader.GetString(16)));
-            }
-        }
-
-        return rows.Select(row =>
-        {
-            var legs = ReadHistoryLegs(connection, row.Id);
-            var snapshot = new PaperTradeHistorySnapshot(
-                row.Id, row.Status, row.Strategy, row.Underlying, row.Direction, row.Stop, row.Target, row.Risk, row.Reward,
-                row.Capital, row.Pnl, row.Reason, row.EntryReason, row.Created, row.Opened, row.Closed,
-                0, 0, null, legs, row.TradeSource);
-            return snapshot;
-        }).ToList();
+        var rows = ReadPaperTradeRowHeaders(command);
+        return MaterializePaperTradeRows(connection, rows);
     }
 
     private List<PaperTradeHistorySnapshot> ReadGlobalStrategyPaperTradesBetween(
@@ -524,7 +501,6 @@ public sealed class TradeHistoryStore
         command.CommandText =
             """
             SELECT id,status,strategy,underlying,direction,stop_loss,target,max_risk,max_reward,capital_required,pnl,exit_reason,
-                   (SELECT reason FROM paper_trade_events e WHERE e.trade_id=paper_trades.id AND e.event_type='PROPOSED' ORDER BY e.created_at ASC LIMIT 1),
                    created_at,opened_at,closed_at,COALESCE(trade_source,'STRATEGY')
             FROM paper_trades
             WHERE COALESCE(trade_source,'STRATEGY')=$source
@@ -538,33 +514,217 @@ public sealed class TradeHistoryStore
         Add(command, "$source", TradeSourceWire.Strategy);
         Add(command, "$from", UtcText(from));
         Add(command, "$to", UtcText(to));
-        var rows = new List<(string Id, string Status, string Strategy, string Underlying, string Direction,
-            decimal Stop, decimal Target, decimal Risk, decimal Reward, decimal Capital, decimal? Pnl, string? Reason,
-            string? EntryReason, DateTimeOffset Created, DateTimeOffset? Opened, DateTimeOffset? Closed, string TradeSource)>();
-        using (var reader = command.ExecuteReader())
+        var rows = ReadPaperTradeRowHeaders(command);
+        return MaterializePaperTradeRows(connection, rows);
+    }
+
+    private sealed record PaperTradeRowHeader(
+        string Id,
+        string Status,
+        string Strategy,
+        string Underlying,
+        string Direction,
+        decimal Stop,
+        decimal Target,
+        decimal Risk,
+        decimal Reward,
+        decimal Capital,
+        decimal? Pnl,
+        string? ExitReason,
+        DateTimeOffset Created,
+        DateTimeOffset? Opened,
+        DateTimeOffset? Closed,
+        string TradeSource);
+
+    private static List<PaperTradeRowHeader> ReadPaperTradeRowHeaders(SqliteCommand command)
+    {
+        var rows = new List<PaperTradeRowHeader>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
         {
+            rows.Add(new(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4),
+                DecimalValue(reader, 5) ?? 0,
+                DecimalValue(reader, 6) ?? 0,
+                DecimalValue(reader, 7) ?? 0,
+                DecimalValue(reader, 8) ?? 0,
+                DecimalValue(reader, 9) ?? 0,
+                DecimalValue(reader, 10),
+                reader.IsDBNull(11) ? null : reader.GetString(11),
+                DateTimeOffset.Parse(reader.GetString(12), CultureInfo.InvariantCulture),
+                DateValue(reader, 13),
+                DateValue(reader, 14),
+                reader.IsDBNull(15) ? TradeSourceWire.Strategy : reader.GetString(15)));
+        }
+
+        return rows;
+    }
+
+    private static List<PaperTradeHistorySnapshot> MaterializePaperTradeRows(
+        SqliteConnection connection,
+        IReadOnlyList<PaperTradeRowHeader> rows)
+    {
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var tradeIds = rows.Select(row => row.Id).ToList();
+        var legsByTrade = ReadHistoryLegsBatch(connection, tradeIds);
+        var entryReasons = ReadProposedEntryReasonsBatch(connection, tradeIds);
+        var snapshots = new List<PaperTradeHistorySnapshot>(rows.Count);
+        foreach (var row in rows)
+        {
+            legsByTrade.TryGetValue(row.Id, out var legs);
+            legs ??= [];
+            entryReasons.TryGetValue(row.Id, out var entryReason);
+            snapshots.Add(new(
+                row.Id,
+                row.Status,
+                row.Strategy,
+                row.Underlying,
+                row.Direction,
+                row.Stop,
+                row.Target,
+                row.Risk,
+                row.Reward,
+                row.Capital,
+                row.Pnl,
+                row.ExitReason,
+                entryReason,
+                row.Created,
+                row.Opened,
+                row.Closed,
+                0,
+                0,
+                null,
+                legs,
+                row.TradeSource));
+        }
+
+        return snapshots;
+    }
+
+    private static Dictionary<string, IReadOnlyList<PaperTradeHistoryLegSnapshot>> ReadHistoryLegsBatch(
+        SqliteConnection connection,
+        IReadOnlyList<string> tradeIds)
+    {
+        var result = new Dictionary<string, IReadOnlyList<PaperTradeHistoryLegSnapshot>>(StringComparer.Ordinal);
+        foreach (var chunk in tradeIds.Chunk(400))
+        {
+            using var command = connection.CreateCommand();
+            var placeholders = new List<string>(chunk.Length);
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var name = "$id" + i;
+                placeholders.Add(name);
+                Add(command, name, chunk[i]);
+            }
+
+            command.CommandText =
+                $"""
+                 SELECT trade_id,id,symbol,instrument_type,side,quantity,proposed_price,entry_price,current_price,
+                        exit_price,strike,option_right,expiry
+                 FROM paper_trade_legs
+                 WHERE trade_id IN ({string.Join(',', placeholders)})
+                 ORDER BY trade_id, rowid;
+                 """;
+            using var reader = command.ExecuteReader();
+            var pending = new Dictionary<string, List<PaperTradeHistoryLegSnapshot>>(StringComparer.Ordinal);
             while (reader.Read())
             {
-                rows.Add((
-                    reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                    reader.GetString(4), DecimalValue(reader, 5) ?? 0, DecimalValue(reader, 6) ?? 0,
-                    DecimalValue(reader, 7) ?? 0, DecimalValue(reader, 8) ?? 0,
-                    DecimalValue(reader, 9) ?? 0, DecimalValue(reader, 10), reader.IsDBNull(11) ? null : reader.GetString(11),
-                    reader.IsDBNull(12) ? null : reader.GetString(12),
-                    DateTimeOffset.Parse(reader.GetString(13), CultureInfo.InvariantCulture),
-                    DateValue(reader, 14), DateValue(reader, 15),
-                    reader.IsDBNull(16) ? TradeSourceWire.Strategy : reader.GetString(16)));
+                var tradeId = reader.GetString(0);
+                var entry = DecimalValue(reader, 7);
+                var exitPrice = DecimalValue(reader, 9);
+                var currentPrice = DecimalValue(reader, 8);
+                var mark = exitPrice is > 0
+                    ? exitPrice
+                    : currentPrice is > 0
+                        ? currentPrice
+                        : entry;
+                decimal? pnl = null;
+                if (entry is > 0 && mark is > 0)
+                {
+                    var movement = reader.GetString(4) == "BUY"
+                        ? mark.Value - entry.Value
+                        : entry.Value - mark.Value;
+                    pnl = movement * reader.GetInt32(5);
+                }
+
+                var instrumentType = InstrumentTypeNormalizer.Parse(reader.IsDBNull(3) ? null : reader.GetString(3));
+                var leg = new PaperTradeHistoryLegSnapshot(
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    InstrumentTypeNormalizer.ToApiValue(instrumentType),
+                    reader.GetString(4),
+                    reader.GetInt32(5),
+                    DecimalValue(reader, 6) ?? 0,
+                    entry,
+                    currentPrice,
+                    exitPrice,
+                    pnl,
+                    DecimalValue(reader, 10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11),
+                    DateValue(reader, 12));
+                if (!pending.TryGetValue(tradeId, out var list))
+                {
+                    list = [];
+                    pending[tradeId] = list;
+                }
+
+                list.Add(leg);
+            }
+
+            foreach (var pair in pending)
+            {
+                result[pair.Key] = pair.Value;
             }
         }
 
-        return rows.Select(row =>
+        return result;
+    }
+
+    private static Dictionary<string, string> ReadProposedEntryReasonsBatch(
+        SqliteConnection connection,
+        IReadOnlyList<string> tradeIds)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var chunk in tradeIds.Chunk(400))
         {
-            var legs = ReadHistoryLegs(connection, row.Id);
-            return new PaperTradeHistorySnapshot(
-                row.Id, row.Status, row.Strategy, row.Underlying, row.Direction, row.Stop, row.Target, row.Risk, row.Reward,
-                row.Capital, row.Pnl, row.Reason, row.EntryReason, row.Created, row.Opened, row.Closed,
-                0, 0, null, legs, row.TradeSource);
-        }).ToList();
+            using var command = connection.CreateCommand();
+            var placeholders = new List<string>(chunk.Length);
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var name = "$id" + i;
+                placeholders.Add(name);
+                Add(command, name, chunk[i]);
+            }
+
+            command.CommandText =
+                $"""
+                 SELECT trade_id, reason, created_at
+                 FROM paper_trade_events
+                 WHERE event_type='PROPOSED' AND trade_id IN ({string.Join(',', placeholders)})
+                 ORDER BY trade_id, created_at ASC;
+                 """;
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var tradeId = reader.GetString(0);
+                if (result.ContainsKey(tradeId))
+                {
+                    continue;
+                }
+
+                result[tradeId] = reader.GetString(1);
+            }
+        }
+
+        return result;
     }
 
     public int CountManualPaperTradesOnDate(DateTimeOffset day)
@@ -611,7 +771,7 @@ public sealed class TradeHistoryStore
 
     private static DateTimeOffset StartOfIstMonth(DateTimeOffset now)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(now, ist);
         var start = new DateTime(local.Year, local.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
         return new DateTimeOffset(start, ist.GetUtcOffset(start));
@@ -1157,6 +1317,48 @@ public sealed class TradeHistoryStore
         }
     }
 
+    /// <summary>Users that own non-terminal LIVE manual orders (for background jobs that run without a signed-in user).</summary>
+    public IReadOnlyList<string> ListUsersWithNonTerminalManualLiveOrders()
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                """
+                SELECT DISTINCT user_id FROM manual_orders
+                WHERE execution_mode='LIVE'
+                  AND status NOT IN ('COMPLETE','COMPLETED','FILLED','REJECTED','CANCELLED','CANCELED');
+                """;
+            using var reader = command.ExecuteReader();
+            var users = new List<string>();
+            while (reader.Read())
+            {
+                if (!reader.IsDBNull(0))
+                {
+                    users.Add(reader.GetString(0));
+                }
+            }
+
+            return users;
+        }
+    }
+
+    /// <summary>Non-terminal LIVE manual orders across all users, read under each owner's scope.</summary>
+    public IReadOnlyList<ManualOrderSnapshot> ListNonTerminalManualLiveOrdersAllUsers()
+    {
+        var orders = new List<ManualOrderSnapshot>();
+        foreach (var userId in ListUsersWithNonTerminalManualLiveOrders())
+        {
+            using (RunAsUser(userId))
+            {
+                orders.AddRange(ListNonTerminalManualLiveOrders());
+            }
+        }
+
+        return orders;
+    }
+
     public IReadOnlyList<ManualOrderSnapshot> ListNonTerminalManualLiveOrders()
     {
         lock (_gate)
@@ -1383,6 +1585,18 @@ public sealed class TradeHistoryStore
             ApplySchemaMigration(connection, 4, "ALTER TABLE paper_trades ADD COLUMN capital_required TEXT NOT NULL DEFAULT '0';");
             ApplySchemaMigration(connection, 5, "ALTER TABLE paper_trades ADD COLUMN trade_source TEXT NOT NULL DEFAULT 'STRATEGY';");
             ApplySchemaMigration(connection, 6, "ALTER TABLE live_trades ADD COLUMN trade_source TEXT NOT NULL DEFAULT 'STRATEGY';");
+            ApplySchemaMigration(
+                connection,
+                8,
+                "CREATE INDEX IF NOT EXISTS ix_paper_trades_user_created ON paper_trades(user_id, created_at DESC);");
+            ApplySchemaMigration(
+                connection,
+                9,
+                "CREATE INDEX IF NOT EXISTS ix_paper_trades_user_closed ON paper_trades(user_id, closed_at DESC);");
+            ApplySchemaMigration(
+                connection,
+                10,
+                "CREATE INDEX IF NOT EXISTS ix_paper_trade_legs_trade ON paper_trade_legs(trade_id);");
             ApplySchemaMigration(
                 connection,
                 7,
@@ -1682,7 +1896,7 @@ public sealed class TradeHistoryStore
 
     private static DateTimeOffset StartOfIstDay(DateTimeOffset now)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(now, ist);
         return new DateTimeOffset(local.Date, ist.GetUtcOffset(local.Date));
     }
@@ -1690,7 +1904,7 @@ public sealed class TradeHistoryStore
     private static DateTimeOffset ResolveTodayRangeFrom(DateTimeOffset now, out string? rangeNote)
     {
         rangeNote = null;
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(now, ist);
         var openMinutes = 9 * 60 + 15;
         var minutes = local.Hour * 60 + local.Minute;
@@ -1721,14 +1935,14 @@ public sealed class TradeHistoryStore
 
     private static DateTimeOffset StartOfIstCalendarDay(string ymd)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = DateTime.ParseExact(ymd.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
         return new DateTimeOffset(local.Date, ist.GetUtcOffset(local.Date));
     }
 
     private static DateTimeOffset EndOfIstCalendarDay(string ymd)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = DateTime.ParseExact(ymd.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var end = local.Date.AddDays(1).AddTicks(-1);
         return new DateTimeOffset(end, ist.GetUtcOffset(end));

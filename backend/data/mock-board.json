@@ -1,5 +1,14 @@
 [
   {
+    "name": "NATURALGAS",
+    "highTwoDaysAgo": 248,
+    "lowTwoDaysAgo": 225,
+    "yesterdayHigh": 245,
+    "yesterdayLow": 228,
+    "todayOpen": 235,
+    "lastSeed": 237
+  },
+  {
     "name": "NIFTY",
     "highTwoDaysAgo": 25340,
     "lowTwoDaysAgo": 24910,
@@ -619,5 +628,14 @@
     "yesterdayLow": 92,
     "todayOpen": 100,
     "lastSeed": 100
+  },
+  {
+    "name": "MIDCPNIFTY",
+    "highTwoDaysAgo": 13120,
+    "lowTwoDaysAgo": 12810,
+    "yesterdayHigh": 13050,
+    "yesterdayLow": 12900,
+    "todayOpen": 13000,
+    "lastSeed": 12980
   }
 ]

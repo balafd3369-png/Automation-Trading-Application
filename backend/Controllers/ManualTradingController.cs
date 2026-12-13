@@ -9,8 +9,13 @@ namespace TradeWithBeast.Controllers;
 public sealed class ManualTradingController : ControllerBase
 {
     private readonly ManualTradingService _manual;
+    private readonly ICurrentUserAccessor _user;
 
-    public ManualTradingController(ManualTradingService manual) => _manual = manual;
+    public ManualTradingController(ManualTradingService manual, ICurrentUserAccessor user)
+    {
+        _manual = manual;
+        _user = user;
+    }
 
     [HttpGet]
     public ActionResult<ManualTradingSnapshot> Get([FromQuery] string mode = "PAPER") =>
@@ -21,6 +26,11 @@ public sealed class ManualTradingController : ControllerBase
         [FromBody] ManualTradingPlaceOrderRequest request,
         CancellationToken ct)
     {
+        if (string.Equals(request.ExecutionMode, "LIVE", StringComparison.OrdinalIgnoreCase) && !_user.IsAdmin)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the admin can place live orders." });
+        }
+
         var (success, message, order) = await _manual.PlaceOrderAsync(request, ct);
         if (!success)
         {

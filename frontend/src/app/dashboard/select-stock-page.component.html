@@ -28,7 +28,7 @@
           Analyzer
         </button>
       </div>
-      <div class="kind-tabs" role="tablist" aria-label="Symbol kind">
+      <div class="kind-tabs" role="tablist" aria-label="Symbol segment">
         <button type="button" role="tab" [class.active]="kind === 'all'" (click)="setKind('all')">All</button>
         <button type="button" role="tab" [class.active]="kind === 'stocks'" (click)="setKind('stocks')">
           Stocks
@@ -42,10 +42,19 @@
             ({{ data?.indices?.length ?? '…' }})
           }
         </button>
+        <button type="button" role="tab" class="pill-disabled" disabled title="Coming soon">Options</button>
+        <button type="button" role="tab" class="pill-disabled" disabled title="Coming soon">Futures</button>
       </div>
-      <label class="search">
+      <label class="search search--icon">
+        <span class="search-icon" aria-hidden="true">⌕</span>
         <span class="sr-only">Filter symbol</span>
-        <input type="search" placeholder="Filter symbol…" [value]="query" (input)="onSearchInput($event)" />
+        <input
+          type="search"
+          placeholder="Search symbol…"
+          [value]="query"
+          (input)="onSearchInput($event)"
+          aria-label="Search symbol"
+        />
       </label>
     </div>
   </header>
@@ -57,58 +66,215 @@
   } @else if (viewMode === 'analyzer' && !analyzer) {
     <p class="select-stock-loading">Running zone analyzer…</p>
   } @else if (viewMode === 'screener' && data) {
-    <p class="select-stock-meta">
-      Feed <strong>{{ data.feed }}</strong> · Updated {{ data.updatedAt | date: 'medium' }} · LTP band shows where
-      price is <em>now</em> vs the same zones.
-    </p>
+    <div class="ss-workstation" role="region" aria-label="Market bands workstation">
+      <p class="ss-feed-meta">
+        Feed <strong>{{ data.feed }}</strong> · Updated {{ data.updatedAt | date: 'medium' }}
+      </p>
 
-    <div class="zone-board">
-      @for (col of columns; track col.key) {
-        <section class="zone-col" [ngClass]="'zone-col--' + col.tone">
-          <header class="zone-col-head">
-            <h2>{{ col.title }}</h2>
-            <span class="count">{{ columnCount(col.key) }}</span>
-            <p class="hint">{{ col.hint }}</p>
-          </header>
-          <ul class="zone-cards">
-            @for (row of rowsForColumn(col.key); track row.name) {
-              <li>
-                <button type="button" class="zone-card" (click)="openChartFromOpenVs(row)">
-                  <span class="sym">{{ row.name }}</span>
-                  <span class="prices">
-                    <span class="open" title="Today open">O {{ row.todayOpen | number: '1.2-2' }}</span>
-                    <span class="ltp" title="LTP">LTP {{ row.last | number: '1.2-2' }}</span>
-                  </span>
-                  <span class="delta" [ngClass]="moveClass(row)">
-                    @if (openDelta(row) !== 0) {
-                      {{ openDelta(row) > 0 ? '+' : '' }}{{ openDelta(row) | number: '1.2-2' }}
-                    }
-                    {{ row.sessionMove }}
-                  </span>
-                  @if (row.ltpBand && row.ltpBand !== row.openBand) {
-                    <span class="ltp-band">Now: {{ row.ltpBand }}</span>
-                  }
-                  <span class="mark" [ngClass]="row.mark.toLowerCase()">{{ row.mark }}</span>
-                </button>
-              </li>
-            } @empty {
-              <li class="zone-empty">No symbols in this band.</li>
+      <section class="ss-market-bar" aria-label="Market overview">
+        @for (card of marketIndexCards(); track card.label) {
+          <article class="ss-index-card" [class.ss-index-card--empty]="!card.row">
+            <span class="ss-index-name">{{ card.label }}</span>
+            @if (card.row) {
+              <strong class="ss-index-value">{{ card.row.last | number: '1.2-2' }}</strong>
+              <span class="ss-index-chg" [ngClass]="moveClass(card.row)">
+                @if (changePercent(card.row) !== null) {
+                  {{ changePercent(card.row)! > 0 ? '+' : '' }}{{ changePercent(card.row) | number: '1.2-2' }}%
+                } @else {
+                  —
+                }
+                <span aria-hidden="true">{{ openDelta(card.row) >= 0 ? '▲' : '▼' }}</span>
+              </span>
+            } @else {
+              <strong class="ss-index-value">—</strong>
+              <span class="ss-index-chg ss-muted">Awaiting quote</span>
             }
-          </ul>
-        </section>
-      }
-    </div>
+          </article>
+        }
+      </section>
 
-    <details class="zone-legend">
-      <summary>How bands work</summary>
-      <ul>
-        <li><strong>Above B2</strong> — open at or above B2.</li>
-        <li><strong>Above B1</strong> — open between B1 and B2.</li>
-        <li><strong>Between S1 &amp; B1</strong> — neutral pocket.</li>
-        <li><strong>Between S1 &amp; S2</strong> — sell corridor.</li>
-        <li><strong>Below S1 / S2</strong> — weak opens; watch reversals.</li>
-      </ul>
-    </details>
+      <section class="ss-summary" aria-label="Session summary">
+        @let stats = summaryStats();
+        <article class="ss-stat-card">
+          <span class="ss-stat-label">Total stocks</span>
+          <strong class="ss-stat-value">{{ stats.total }}</strong>
+        </article>
+        <article class="ss-stat-card ss-stat-card--buy">
+          <span class="ss-stat-label">Buying signals</span>
+          <strong class="ss-stat-value">{{ stats.buying }}</strong>
+        </article>
+        <article class="ss-stat-card ss-stat-card--sell">
+          <span class="ss-stat-label">Selling signals</span>
+          <strong class="ss-stat-value">{{ stats.selling }}</strong>
+        </article>
+        <article class="ss-stat-card ss-stat-card--neutral">
+          <span class="ss-stat-label">Neutral</span>
+          <strong class="ss-stat-value">{{ stats.neutral }}</strong>
+        </article>
+        <article class="ss-stat-card ss-stat-card--breakout">
+          <span class="ss-stat-label">Strong breakouts</span>
+          <strong class="ss-stat-value">{{ stats.breakouts }}</strong>
+        </article>
+      </section>
+
+      <div class="ss-tri-pane">
+        <aside class="ss-bands" aria-label="Band categories">
+          <h2 class="ss-panel-title">Stock zones</h2>
+          @for (col of columns; track col.key) {
+            <button
+              type="button"
+              class="ss-band-btn"
+              [class.active]="activeBandKey === col.key"
+              [attr.aria-pressed]="activeBandKey === col.key"
+              [ngClass]="'ss-band-btn--' + col.identity"
+              (click)="setActiveBand(col.key)"
+            >
+              <span class="ss-band-badge">{{ col.title }}</span>
+              <span class="ss-band-count">{{ columnCount(col.key) }}</span>
+              <span class="ss-band-hint">{{ col.hint }}</span>
+              <span class="ss-band-vol" aria-hidden="true"></span>
+            </button>
+          }
+        </aside>
+
+        <main class="ss-center" aria-label="Band symbols and analyzer">
+          @if (selectedScreenerRow; as sel) {
+            <section class="ss-detail" aria-label="Selected symbol detail">
+              <header class="ss-detail-head">
+                <div>
+                  <h2>{{ sel.name }}</h2>
+                  <p>{{ sel.isIndex ? 'Index' : 'Equity' }} · {{ sel.openBand }}</p>
+                </div>
+                <span class="ss-detail-badge" [ngClass]="signalBadgeClass(sel)">{{ signalBadge(sel) }}</span>
+              </header>
+              <div class="ss-detail-grid">
+                <div class="ss-kv"><span>Open</span><strong>{{ sel.todayOpen | number: '1.2-2' }}</strong></div>
+                <div class="ss-kv"><span>LTP</span><strong>{{ sel.last | number: '1.2-2' }}</strong></div>
+                <div class="ss-kv"><span>B1</span><strong>{{ sel.b1 | number: '1.2-2' }}</strong></div>
+                <div class="ss-kv"><span>S1</span><strong>{{ sel.s1 | number: '1.2-2' }}</strong></div>
+                <div class="ss-kv"><span>Zone now</span><strong>{{ sel.ltpBand }}</strong></div>
+                @if (analyzerRowForScreener(sel.name); as ar) {
+                  <div class="ss-kv"><span>Confidence</span><strong>{{ ar.grade }} · {{ ar.qualityScore }}</strong></div>
+                  <div class="ss-kv"><span>Risk</span><strong>{{ ar.riskClass }}</strong></div>
+                }
+              </div>
+              <div class="ss-chart-placeholder" role="img" aria-label="Intraday sparkline placeholder">
+                <svg viewBox="0 0 56 22" class="ss-spark-lg" aria-hidden="true">
+                  <path [attr.d]="sparklinePath(sel)" />
+                </svg>
+                <span>Chart preview · open session</span>
+              </div>
+              <div class="ss-detail-actions">
+                <button type="button" class="ss-btn ss-btn--primary" (click)="openChartFromOpenVs(sel)">Open chart</button>
+                <button type="button" class="ss-btn" (click)="setViewMode('analyzer')">Analyzer</button>
+                <button
+                  type="button"
+                  class="ss-btn"
+                  [class.on]="isWatched(sel.name)"
+                  (click)="toggleWatchSymbol(sel.name, $event)"
+                >
+                  {{ isWatched(sel.name) ? 'Watching' : 'Watchlist' }}
+                </button>
+              </div>
+            </section>
+          }
+
+          <section class="ss-stock-list" aria-label="Symbols in active band">
+            <h3 class="ss-panel-title">{{ columnForKey(activeBandKey)?.title ?? 'Band' }}</h3>
+            <ul class="ss-stock-grid" role="listbox" [attr.aria-activedescendant]="selectedScreenerRow?.name">
+              @for (row of rowsForActiveBand(); track trackScreenerRow($index, row)) {
+                <li>
+                  <button
+                    type="button"
+                    role="option"
+                    class="ss-stock-card"
+                    [class.selected]="isScreenerRowSelected(row)"
+                    [attr.aria-selected]="isScreenerRowSelected(row)"
+                    (click)="selectScreenerRow(row, $event)"
+                    (dblclick)="openChartFromOpenVs(row)"
+                  >
+                    <div class="ss-stock-top">
+                      <span class="ss-sym">{{ row.name }}</span>
+                      <span class="ss-badge" [ngClass]="signalBadgeClass(row)">{{ signalBadge(row) }}</span>
+                    </div>
+                    <strong class="ss-price">{{ row.last | number: '1.2-2' }}</strong>
+                    <span class="ss-chg" [ngClass]="moveClass(row)">
+                      {{ openDelta(row) > 0 ? '+' : '' }}{{ openDelta(row) | number: '1.2-2' }}
+                      @if (changePercent(row) !== null) {
+                        ({{ changePercent(row)! > 0 ? '+' : '' }}{{ changePercent(row) | number: '1.2-2' }}%)
+                      }
+                    </span>
+                    <svg viewBox="0 0 56 22" class="ss-spark" aria-hidden="true">
+                      <path [attr.d]="sparklinePath(row)" />
+                    </svg>
+                    @if (starCountFor(row) > 0) {
+                      <span class="ss-stars" [attr.aria-label]="starCountFor(row) + ' star signal strength'">
+                        @for (s of [1, 2, 3, 4, 5]; track s) {
+                          <span [class.filled]="s <= starCountFor(row)">★</span>
+                        }
+                      </span>
+                    }
+                  </button>
+                </li>
+              } @empty {
+                <li class="ss-empty-state" role="presentation">
+                  <div class="ss-empty-art" aria-hidden="true">◎</div>
+                  <p>No symbols available in this zone</p>
+                  <span class="ss-muted">Try another band or clear your search filter.</span>
+                </li>
+              }
+            </ul>
+          </section>
+        </main>
+
+        <aside class="ss-rail" aria-label="Alerts and movers">
+          <section class="ss-rail-block">
+            <header class="ss-rail-head">
+              <h2 class="ss-panel-title">Alerts</h2>
+              <button type="button" class="ss-btn ss-btn--compact" [class.on]="alertSettings.enabled" (click)="toggleAlerts()">
+                {{ alertSettings.enabled ? 'ON' : 'OFF' }}
+              </button>
+            </header>
+            <p class="ss-muted">Browser notifications for high-score zone setups.</p>
+          </section>
+
+          @if (screenerAnalyzer?.topOpportunities?.length) {
+            <section class="ss-rail-block" aria-label="Top opportunities">
+              <h2 class="ss-panel-title">Top opportunities</h2>
+              <ul class="ss-opp-list">
+                @for (t of screenerAnalyzer!.topOpportunities.slice(0, 6); track t.name) {
+                  <li>
+                    <button type="button" class="ss-opp-row" (click)="openChartBySymbol(t.name)">
+                      <span class="ss-sym">{{ t.name }}</span>
+                      <span class="ss-stars" aria-hidden="true">
+                        @for (s of [1, 2, 3, 4, 5]; track s) {
+                          <span [class.filled]="s <= starCountFromScore(t.qualityScore)">★</span>
+                        }
+                      </span>
+                      <span class="ss-opp-act" [class.buy]="t.action === 'Buy'">{{ t.action }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+
+          <section class="ss-rail-block" aria-label="Top movers">
+            <h2 class="ss-panel-title">Top movers</h2>
+            <ul class="ss-mover-list">
+              @for (row of topMoversScreener(); track row.name) {
+                <li>
+                  <button type="button" class="ss-mover-row" (click)="selectScreenerRow(row)">
+                    <span>{{ row.name }}</span>
+                    <span [ngClass]="moveClass(row)">{{ openDelta(row) | number: '1.2-2' }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </div>
   } @else if (viewMode === 'analyzer' && analyzer) {
     <section class="ws" aria-label="Zone analyzer workstation">
       @if (gapAnalyzer) {

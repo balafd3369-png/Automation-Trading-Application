@@ -1,5 +1,6 @@
 export const environment = {
   production: true,
-  boardPollMs: 6000,
+  boardPollMs: 2000,
+  optionChainPollMs: 4000,
   requireAuth: true,
 };

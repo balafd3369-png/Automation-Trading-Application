@@ -1,0 +1,57 @@
+﻿# HELP chart_load_ms Chart API latency milliseconds
+# TYPE chart_load_ms histogram
+chart_load_ms_bucket{le="50"} 0
+chart_load_ms_bucket{le="100"} 0
+chart_load_ms_bucket{le="250"} 0
+chart_load_ms_bucket{le="500"} 0
+chart_load_ms_bucket{le="1000"} 0
+chart_load_ms_bucket{le="+Inf"} 0
+chart_load_ms_sum 0
+chart_load_ms_count 0
+
+# HELP redis_hit_rate Fraction of platform chart Redis reads that hit cache (0-1)
+# TYPE redis_hit_rate gauge
+redis_hit_rate 0
+
+# HELP redis_chart_hits Platform chart Redis hits
+# TYPE redis_chart_hits counter
+redis_chart_hits_total 0
+
+# HELP redis_chart_misses Platform chart Redis misses
+# TYPE redis_chart_misses counter
+redis_chart_misses_total 0
+
+# HELP signalr_connections Active SignalR chart connections
+# TYPE signalr_connections gauge
+signalr_connections 0
+
+# HELP ws_reconnects Market data websocket reconnect counter
+# TYPE ws_reconnects counter
+ws_reconnects_total 0
+
+# HELP market_ticks_total Platform worker tick ingest counter
+# TYPE market_ticks_total counter
+market_ticks_total 0
+
+# HELP market_feed_freshness_seconds Seconds since last platform worker tick (-1 if none)
+# TYPE market_feed_freshness_seconds gauge
+market_feed_freshness_seconds -1
+
+# HELP worker_candle_builds_total Platform worker completed bar build cycles
+# TYPE worker_candle_builds_total counter
+worker_candle_builds_total 0
+
+# HELP worker_candle_build_ms Platform worker candle build latency
+# TYPE worker_candle_build_ms histogram
+worker_candle_build_ms_sum 0
+worker_candle_build_ms_count 0
+
+# HELP redis_preload_refresh_total Platform worker Redis chart preload refresh cycles
+# TYPE redis_preload_refresh_total counter
+redis_preload_refresh_total 48
+
+# HELP candle_build_time_ms Worker candle build duration (alias)
+# TYPE candle_build_time_ms histogram
+candle_build_time_ms_sum 0
+candle_build_time_ms_count 0
+

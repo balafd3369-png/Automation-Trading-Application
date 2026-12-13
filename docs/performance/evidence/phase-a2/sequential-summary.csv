@@ -1,0 +1,22 @@
+"scenario","cold_ms","cold_source","cold_bytes","warm_p50","warm_p95","warm_p99","warm_max","redis_key","timescale_probe","redis_hits_delta","redis_miss_delta"
+"NIFTY-only","35251",,"41924","54","63","77","77","chart:NIFTY:5minute:full exists=0","Timing is on.
+ count 
+-------
+  1782
+(1 row)
+
+Time: 8.830 ms","0","0"
+"BANKNIFTY-only","35099",,"177","17","22","25","25","chart:BANKNIFTY:5minute:full exists=0","Timing is on.
+ count 
+-------
+  1782
+(1 row)
+
+Time: 16.760 ms","0","0"
+"FINNIFTY-only","5639",,"32706","35","43","48","48","chart:FINNIFTY:5minute:full exists=0","Timing is on.
+ count 
+-------
+  1782
+(1 row)
+
+Time: 19.961 ms","0","0"

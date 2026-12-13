@@ -1,6 +1,8 @@
 export const environment = {
   production: false,
-  boardPollMs: 1000,
-  /** Set true to match hosted mode locally; false enables legacy anonymous API (backend AllowAnonymousLocalUser). */
-  requireAuth: false,
+  /** 1s board poll caused main-thread lag; 4s keeps rails fresh without hammering API/UI. */
+  boardPollMs: 4000,
+  optionChainPollMs: 4000,
+  /** true = login required (recommended for m.Stock OTP / 1D.1). false = legacy anonymous local API. */
+  requireAuth: true,
 };

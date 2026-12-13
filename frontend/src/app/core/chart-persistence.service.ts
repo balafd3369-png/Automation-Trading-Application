@@ -1,5 +1,7 @@
 import { Injectable } from '@angular/core';
 import { ChartResponse } from './board.models';
+import { isDhanChartSource, isPlatformChartSource } from './chart-dhan-parity.util';
+import { chartSeriesHasInvalidIntradayBars, MCX_COMMODITY_SYMBOLS, sanitizeChartCandles } from './chart-ui.util';
 
 const STORAGE_KEY = 'twb.chart.v2';
 const MAX_ENTRIES = 24;
@@ -27,9 +29,28 @@ export class ChartPersistenceService {
       if (Date.now() - entry.savedAt > MAX_AGE_MS) {
         return null;
       }
+      const parts = key.split('|');
+      const sym = (parts[0] ?? '').trim().toUpperCase();
+      const interval = parts[1]?.trim() || '5minute';
+      const isMcxCommodity = MCX_COMMODITY_SYMBOLS.has(sym);
+      const raw = entry.data;
+      const platformFaithful = isPlatformChartSource(raw.chartSource);
+      if (chartSeriesHasInvalidIntradayBars(raw.candles, interval, undefined, { platformFaithful })) {
+        this.remove(key);
+        return null;
+      }
+      const candles = sanitizeChartCandles(raw.candles, interval, {
+        dhanFaithful: isDhanChartSource(raw.chartSource),
+        platformFaithful,
+        isMcxCommodity,
+      });
+      if (!candles.length) {
+        this.remove(key);
+        return null;
+      }
       return {
-        ...entry.data,
-        candles: [...entry.data.candles],
+        ...raw,
+        candles: [...candles],
       };
     } catch {
       return null;
@@ -41,11 +62,23 @@ export class ChartPersistenceService {
       return;
     }
     try {
+      const saveParts = key.split('|');
+      const saveSym = (saveParts[0] ?? '').trim().toUpperCase();
+      const interval = saveParts[1]?.trim() || '5minute';
+      const isMcxCommodityOnSave = MCX_COMMODITY_SYMBOLS.has(saveSym);
+      const sanitized = sanitizeChartCandles(data.candles, interval, {
+        dhanFaithful: isDhanChartSource(data.chartSource),
+        platformFaithful: isPlatformChartSource(data.chartSource),
+        isMcxCommodity: isMcxCommodityOnSave,
+      });
+      if (!sanitized.length) {
+        return;
+      }
       const store = this.readStore();
       const candles =
-        data.candles.length > MAX_BAR_COUNT
-          ? data.candles.slice(data.candles.length - MAX_BAR_COUNT)
-          : data.candles;
+        sanitized.length > MAX_BAR_COUNT
+          ? sanitized.slice(sanitized.length - MAX_BAR_COUNT)
+          : sanitized;
       store.entries[key] = {
         savedAt: Date.now(),
         data: { ...data, candles: [...candles] },
@@ -60,6 +93,18 @@ export class ChartPersistenceService {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
     } catch {
       // Quota or private mode — in-memory cache still helps for the session.
+    }
+  }
+
+  remove(key: string): void {
+    try {
+      const store = this.readStore();
+      if (store.entries[key]) {
+        delete store.entries[key];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+      }
+    } catch {
+      // ignore
     }
   }
 

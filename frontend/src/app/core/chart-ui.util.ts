@@ -1,4 +1,5 @@
 import { ChartBar } from './board.models';
+import { isNseTradingHoliday } from './nse-trading-holidays';
 
 export type IndicatorKind = 'sma20' | 'sma50' | 'ema9' | 'ema21' | 'bb20' | 'rsi14';
 
@@ -36,27 +37,43 @@ export interface ChartDrawing {
   to?: { time: number; value: number };
 }
 
+/** IST has no DST; constructing Intl formatters per bar froze the UI for seconds on 2k+ bar charts. */
+const IST_OFFSET_MS = 19_800_000;
+
+const IST_TIME_FORMAT = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour12: false,
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+const IST_DATE_TIME_FORMAT = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour12: false,
+  hour: '2-digit',
+  minute: '2-digit',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
+const IST_DATE_FORMAT = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: 'short',
+});
+
 export function istDateTime(time: number, includeDate = true): string {
-  const options: Intl.DateTimeFormatOptions = {
-    timeZone: 'Asia/Kolkata',
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-  };
-  if (includeDate) {
-    options.day = '2-digit';
-    options.month = 'short';
-    options.year = 'numeric';
-  }
-  return new Intl.DateTimeFormat('en-IN', options).format(new Date(time * 1000));
+  return (includeDate ? IST_DATE_TIME_FORMAT : IST_TIME_FORMAT).format(new Date(time * 1000));
 }
 
 export function istDate(time: number): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-  }).format(new Date(time * 1000));
+  return IST_DATE_FORMAT.format(new Date(time * 1000));
+}
+
+/** Sun=0 … Sat=6 in IST. */
+export function istWeekday(timeSec: number): number {
+  return new Date(timeSec * 1000 + IST_OFFSET_MS).getUTCDay();
 }
 
 export function todayIstDateKey(): string {
@@ -75,20 +92,13 @@ export function countCandlesOnIstDate(candles: ChartBar[], dateKey: string): num
 }
 
 export function istParts(time: number): { dateKey: string; hour: number; minute: number } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date(time * 1000));
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '0';
+  const d = new Date(time * 1000 + IST_OFFSET_MS);
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
   return {
-    dateKey: `${value('year')}-${value('month')}-${value('day')}`,
-    hour: Number(value('hour')) % 24,
-    minute: Number(value('minute')),
+    dateKey: `${d.getUTCFullYear()}-${mm}-${dd}`,
+    hour: d.getUTCHours(),
+    minute: d.getUTCMinutes(),
   };
 }
 
@@ -97,13 +107,18 @@ export function isSessionOpen(time: number): boolean {
   return value.hour === 9 && value.minute === 15;
 }
 
-/** Weekday in IST (Sat/Sun excluded). Exchange holidays are stripped on the server chart API. */
+/** Weekday in IST (Sat/Sun excluded). */
 export function isIstTradingWeekday(timeSec: number): boolean {
-  const weekday = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Kolkata',
-    weekday: 'short',
-  }).format(new Date(timeSec * 1000));
-  return weekday !== 'Sat' && weekday !== 'Sun';
+  const weekday = istWeekday(timeSec);
+  return weekday !== 0 && weekday !== 6;
+}
+
+/** Weekday in IST and not an NSE cash holiday. */
+export function isIstTradingDay(timeSec: number): boolean {
+  if (!isIstTradingWeekday(timeSec)) {
+    return false;
+  }
+  return !isNseTradingHoliday(istParts(timeSec).dateKey);
 }
 
 /** NSE cash session: Mon–Fri + 09:15–15:30 IST (holidays filtered server-side on history). */
@@ -116,11 +131,23 @@ export function boardDisplayLast(
   chartClose: number,
   isIndex: boolean,
   sessionOpen: boolean,
+  quoteQuality?: string,
 ): number | null {
   if (boardLast <= 0 && chartClose <= 0) {
     return null;
   }
   if (!sessionOpen && chartClose > 0) {
+    const brokerBoard =
+      quoteQuality === 'VerifiedClose'
+      || quoteQuality === 'FallbackClose'
+      || quoteQuality === 'VerifiedLive';
+    if (brokerBoard && boardLast > 0) {
+      const anchor = Math.max(boardLast, chartClose);
+      const deviation = Math.abs(boardLast - chartClose) / anchor;
+      if (deviation > 0.006) {
+        return boardLast;
+      }
+    }
     return chartClose;
   }
   if (boardLast <= 0) {
@@ -136,7 +163,7 @@ export function boardDisplayLast(
 }
 
 export function isIstCashSessionOpen(timeSec: number): boolean {
-  if (!isIstTradingWeekday(timeSec)) {
+  if (!isIstTradingDay(timeSec)) {
     return false;
   }
   const value = istParts(timeSec);
@@ -144,6 +171,104 @@ export function isIstCashSessionOpen(timeSec: number): boolean {
   const open = 9 * 60 + 15;
   const close = 15 * 60 + 30;
   return minutes >= open && minutes < close;
+}
+
+/** Latest IST calendar date that may have cash intraday bars (never Sat/Sun). */
+let lastTradedMemo: { minute: number; key: string } | null = null;
+
+export function lastTradedSessionDateKey(nowSec = Math.floor(Date.now() / 1000)): string {
+  const minute = Math.floor(nowSec / 60);
+  if (lastTradedMemo?.minute === minute) {
+    return lastTradedMemo.key;
+  }
+  const key = computeLastTradedSessionDateKey(nowSec);
+  lastTradedMemo = { minute, key };
+  return key;
+}
+
+function computeLastTradedSessionDateKey(nowSec: number): string {
+  const p = istParts(nowSec);
+  const minutes = p.hour * 60 + p.minute;
+  const close = 15 * 60 + 30;
+  if (isIstTradingDay(nowSec)) {
+    if (isIstCashSessionOpen(nowSec) || minutes >= close) {
+      return p.dateKey;
+    }
+  }
+  let d = new Date(`${p.dateKey}T12:00:00+05:30`);
+  for (let i = 0; i < 14; i++) {
+    d.setDate(d.getDate() - 1);
+    const sec = Math.floor(d.getTime() / 1000);
+    if (isIstTradingDay(sec)) {
+      return istParts(sec).dateKey;
+    }
+  }
+  return p.dateKey;
+}
+
+export function isValidIntradayBarTime(timeSec: number, nowSec = Math.floor(Date.now() / 1000)): boolean {
+  if (!isIstTradingDay(timeSec)) {
+    return false;
+  }
+  const value = istParts(timeSec);
+  const minutes = value.hour * 60 + value.minute;
+  if (minutes < 9 * 60 + 15 || minutes >= 15 * 60 + 30) {
+    return false;
+  }
+  if (value.dateKey > lastTradedSessionDateKey(nowSec)) {
+    return false;
+  }
+  return true;
+}
+
+export function filterIntradayToAllowedSession(candles: ChartBar[]): ChartBar[] {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const filtered = candles.filter((c) => isValidIntradayBarTime(c.time, nowSec));
+  if (filtered.length < candles.length) {
+    const dropped = candles.length - filtered.length;
+    console.error(
+      `[INTRADAY-BAR-REJECT] Dropped ${dropped} bar(s) outside trading session or after last traded day`,
+      {
+        lastTraded: lastTradedSessionDateKey(nowSec),
+        sampleDropped: candles.find((c) => !isValidIntradayBarTime(c.time, nowSec)),
+      },
+    );
+  }
+  return filtered;
+}
+
+/** MCX commodity symbols handled by the Platform pipeline. */
+export const MCX_COMMODITY_SYMBOLS = new Set(['NATURALGAS']);
+
+/** True when the bar falls within the MCX trading window (09:00–23:30 IST, Mon–Fri). */
+export function isValidMcxIntradayBarTime(timeSec: number): boolean {
+  if (!isIstTradingDay(timeSec)) {
+    return false;
+  }
+  const { hour, minute } = istParts(timeSec);
+  const minutes = hour * 60 + minute;
+  // MCX energy window: 09:00–23:30 IST
+  return minutes >= 9 * 60 && minutes < 23 * 60 + 30;
+}
+
+/** Remove bars outside the MCX trading window from commodity (NATURALGAS etc.) intraday data. */
+export function filterIntradayToAllowedMcxSession(candles: ChartBar[]): ChartBar[] {
+  const filtered = candles.filter((c) => isValidMcxIntradayBarTime(c.time));
+  if (filtered.length < candles.length) {
+    console.warn(
+      `[MCX-BAR-FILTER] Dropped ${candles.length - filtered.length} bar(s) outside MCX session window`,
+    );
+  }
+  return filtered;
+}
+
+export function logIntradayBarReject(source: string, timeSec: number, extra?: Record<string, unknown>): void {
+  console.error(`[INTRADAY-BAR-REJECT] ${source}`, {
+    timeIst: istDateTime(timeSec, false),
+    unix: timeSec,
+    lastTraded: lastTradedSessionDateKey(),
+    ...extra,
+  });
 }
 
 export function chartStepMinutes(interval: string): number {
@@ -226,6 +351,9 @@ export function sessionStartBars(candles: ChartBar[]): ChartBar[] {
   const sessions: ChartBar[] = [];
   let previousDate = '';
   for (const candle of candles) {
+    if (!isValidIntradayBarTime(candle.time)) {
+      continue;
+    }
     const date = istParts(candle.time).dateKey;
     if (date !== previousDate) {
       sessions.push(candle);
@@ -233,6 +361,134 @@ export function sessionStartBars(candles: ChartBar[]): ChartBar[] {
     }
   }
   return sessions;
+}
+
+const INTRADAY_INDICATOR_MAX_GAP_SEC = 20 * 60;
+
+/** Drop indicator points that would draw vertical lines across session gaps (LW charts connects all points). */
+export function compactIndicatorForIntradayGaps<T extends { time: number; value: number }>(
+  points: T[],
+  maxGapSec = INTRADAY_INDICATOR_MAX_GAP_SEC,
+): T[] {
+  if (points.length < 2) {
+    return points;
+  }
+  const out: T[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].time - points[i - 1].time <= maxGapSec) {
+      out.push(points[i]);
+    }
+  }
+  return out;
+}
+
+export interface ChartLwTimeMap {
+  /** Broker unix seconds → compressed time passed to Lightweight Charts. */
+  unixToLw: Map<number, number>;
+  /** Lightweight Charts time → broker unix seconds (for tooltips / crosshair). */
+  lwToUnix: Map<number, number>;
+}
+
+/**
+ * Lightweight Charts connects consecutive candle times with lines/bodies across overnight gaps.
+ * Re-map multi-session intraday bars onto a contiguous timeline (one bar step per candle).
+ */
+export function mapIntradayCandlesToLightweightTimes(
+  candles: ChartBar[],
+  interval: string,
+  maxGapSec = INTRADAY_INDICATOR_MAX_GAP_SEC,
+): { candles: ChartBar[]; timeMap: ChartLwTimeMap } {
+  const emptyMap: ChartLwTimeMap = { unixToLw: new Map(), lwToUnix: new Map() };
+  if (interval === 'day' || candles.length === 0) {
+    const unixToLw = new Map<number, number>();
+    const lwToUnix = new Map<number, number>();
+    for (const c of normalizeChartCandles(candles)) {
+      unixToLw.set(c.time, c.time);
+      lwToUnix.set(c.time, c.time);
+    }
+    return { candles: normalizeChartCandles(candles), timeMap: { unixToLw, lwToUnix } };
+  }
+  const step = chartStepMinutes(interval) * 60;
+  const sorted = normalizeChartCandles(candles);
+  const unixToLw = new Map<number, number>();
+  const lwToUnix = new Map<number, number>();
+  let lwTime = sorted[0].time;
+  unixToLw.set(sorted[0].time, lwTime);
+  lwToUnix.set(lwTime, sorted[0].time);
+  const out: ChartBar[] = [{ ...sorted[0], time: lwTime }];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const cur = sorted[i];
+    const gap = cur.time - prev.time;
+    if (gap > maxGapSec) {
+      lwTime += step;
+    } else if (gap > 0) {
+      lwTime += gap;
+    } else {
+      lwTime += step;
+    }
+    unixToLw.set(cur.time, lwTime);
+    lwToUnix.set(lwTime, cur.time);
+    out.push({ ...cur, time: lwTime });
+  }
+  return { candles: out, timeMap: { unixToLw, lwToUnix } };
+}
+
+/** Pixels reserved for the right price scale when estimating candle plot width. */
+export const CHART_RIGHT_PRICE_SCALE_GUTTER_PX = 78;
+
+/** Plot width for bar-spacing math (host width minus price scale gutter). */
+export function chartPlotWidthFromHost(hostWidthPx: number, gutterPx = CHART_RIGHT_PRICE_SCALE_GUTTER_PX): number {
+  return Math.max(160, Math.floor(hostWidthPx) - gutterPx - 8);
+}
+
+/** Bar spacing so `logicalSpan` candles fill the plot (clamped for readability). */
+export function chartBarSpacingForLogicalSpan(
+  plotWidthPx: number,
+  logicalSpan: number,
+  minBarSpacing = 2.5,
+  maxBarSpacing = 28,
+): number {
+  const span = Math.max(1, logicalSpan);
+  return Math.min(maxBarSpacing, Math.max(minBarSpacing, plotWidthPx / span));
+}
+
+/** Remove trailing broker forward-fill flats on the latest session (hairline duplicate OHLC runs). */
+export function stripTrailingIntradayPhantomBars(candles: ChartBar[]): ChartBar[] {
+  if (candles.length < 3) {
+    return candles;
+  }
+  const today = todayIstDateKey();
+  const lastDate = istParts(candles[candles.length - 1].time).dateKey;
+  if (lastDate !== today) {
+    return candles;
+  }
+  let cutIndex = candles.length;
+  let phantomRun = 0;
+  for (let i = candles.length - 1; i >= 1; i--) {
+    const cur = candles[i];
+    const prev = candles[i - 1];
+    if (istParts(cur.time).dateKey !== lastDate) {
+      break;
+    }
+    const range = cur.high - cur.low;
+    const isFlat =
+      range <= 0.1
+      && Math.abs(cur.open - prev.close) <= 0.1
+      && Math.abs(cur.open - cur.close) <= 0.1
+      && Math.abs(cur.high - cur.open) <= 0.1
+      && Math.abs(cur.low - cur.open) <= 0.1;
+    if (isFlat) {
+      cutIndex = i;
+      phantomRun++;
+    } else {
+      break;
+    }
+  }
+  if (phantomRun >= 2) {
+    return candles.slice(0, cutIndex);
+  }
+  return candles;
 }
 
 export function movingAverage(
@@ -397,7 +653,21 @@ export function parseDrawings(raw: string | null): ChartDrawing[] {
 
 /** Remove Sat/Sun intraday bars (phantom candles when the app still receives broker LTP). */
 export function filterIntradayToTradingWeekdays(candles: ChartBar[]): ChartBar[] {
-  return candles.filter((c) => isIstTradingWeekday(c.time));
+  return candles.filter((c) => isIstTradingDay(c.time));
+}
+
+/** True when any intraday bar is outside 09:15–15:30 IST, on a holiday/weekend, or after the last traded session. */
+export function chartSeriesHasInvalidIntradayBars(
+  candles: ChartBar[],
+  interval = '5minute',
+  nowSec = Math.floor(Date.now() / 1000),
+  options?: { platformFaithful?: boolean },
+): boolean {
+  if (interval === 'day' || !candles.length) {
+    return false;
+  }
+
+  return candles.some((c) => !isValidIntradayBarTime(c.time, nowSec));
 }
 
 /** Clamp corrupt API wicks (matches server ChartBarSanitizer). */
@@ -429,12 +699,160 @@ export function clampIntradayBarWicks(bar: ChartBar, interval = '5minute'): Char
   return { time: bar.time, open, high, low, close };
 }
 
+/** Drop a stray earlier timestamp island (wrong token/cache) so history stays one continuous segment. */
+export function keepLargestContiguousChartSegment(
+  candles: ChartBar[],
+  maxGapSec = 4 * 24 * 60 * 60,
+): ChartBar[] {
+  if (candles.length < 2) {
+    return candles;
+  }
+  const sorted = normalizeChartCandles(candles);
+  const segments: ChartBar[][] = [];
+  let current: ChartBar[] = [sorted[0]];
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = sorted[i].time - sorted[i - 1].time;
+    if (gap > maxGapSec) {
+      segments.push(current);
+      current = [sorted[i]];
+    } else {
+      current.push(sorted[i]);
+    }
+  }
+  segments.push(current);
+  const tailClose = sorted[sorted.length - 1]?.close ?? 0;
+  const segmentScore = (seg: ChartBar[]) => {
+    const len = seg.length;
+    const med =
+      [...seg].map((c) => c.close).sort((a, b) => a - b)[Math.floor(seg.length / 2)] ?? 0;
+    const scale =
+      tailClose > 0 && med > 0 ? 1 - Math.min(1, Math.abs(med - tailClose) / tailClose) : 0;
+    return len * 1_000_000 + scale * 10_000;
+  };
+  return segments.reduce((best, seg) => (segmentScore(seg) > segmentScore(best) ? seg : best), segments[0]);
+}
+
+/** Drop any bar whose OHLC is on a wildly wrong scale vs the series median (poisoned cache / bad merge). */
+export function dropChartScaleOutliers(candles: ChartBar[], maxDeviation = 0.24): ChartBar[] {
+  const sorted = normalizeChartCandles(candles);
+  if (sorted.length < 5) {
+    return sorted;
+  }
+  const closes = sorted.map((c) => c.close).sort((a, b) => a - b);
+  const median = closes[Math.floor(closes.length / 2)] ?? 0;
+  if (median <= 0) {
+    return sorted;
+  }
+  const hi = median * (1 + maxDeviation);
+  const lo = median * (1 - maxDeviation);
+  return sorted.filter(
+    (c) =>
+      c.open >= lo
+      && c.open <= hi
+      && c.close >= lo
+      && c.close <= hi
+      && c.high >= lo
+      && c.high <= hi
+      && c.low >= lo
+      && c.low <= hi,
+  );
+}
+
+/** Remove leading bars on a wrong scale (e.g. demo 100 vs index 82k) so MAs do not spike. */
+export function dropLeadingMispricedBars(candles: ChartBar[], maxDeviation = 0.14): ChartBar[] {
+  if (candles.length < 4) {
+    return candles;
+  }
+  const tail = candles.slice(-Math.min(24, candles.length));
+  const anchor = Math.max(...tail.map((c) => c.close));
+  if (anchor <= 0) {
+    return candles;
+  }
+  const minKeep = Math.min(3, candles.length);
+  let start = 0;
+  while (start < candles.length - minKeep) {
+    const c = candles[start].close;
+    if (Math.abs(c - anchor) / anchor <= maxDeviation) {
+      break;
+    }
+    start++;
+  }
+  return start > 0 ? candles.slice(start) : candles;
+}
+
+/**
+ * Option premiums routinely move ±50% in a session, so scale-outlier, mispriced-leading and
+ * wick-clamp filters (tuned for index/equity) would delete or flatten real candles.
+ * Keep broker OHLC as-is; only enforce bucket alignment and the 09:15–15:30 IST session.
+ */
+export function sanitizeOptionChartCandles(candles: ChartBar[], interval = '5minute'): ChartBar[] {
+  const base = normalizeChartCandles(candles);
+  if (interval === 'day') {
+    return base;
+  }
+  return filterIntradayToAllowedSession(
+    filterIntradayToTradingWeekdays(normalizeChartCandles(ensureChartInterval(base, interval))),
+  );
+}
+
 /** Calendar filter + OHLC normalize + wick clamp (no live LTP on closed sessions). */
-export function sanitizeChartCandles(candles: ChartBar[], interval = '5minute'): ChartBar[] {
-  const intervalAligned = interval === 'day' ? candles : ensureChartInterval(candles, interval);
-  return filterIntradayToTradingWeekdays(normalizeChartCandles(intervalAligned)).map((bar) =>
+/** Index multi-day intraday: keep all sessions; only strip bad leading scale when many bars present. */
+export function sanitizeChartCandles(
+  candles: ChartBar[],
+  interval = '5minute',
+  options?: { dhanFaithful?: boolean; platformFaithful?: boolean; isMcxCommodity?: boolean },
+): ChartBar[] {
+  if (options?.dhanFaithful) {
+    let base = candles
+      .filter((c) => c.open > 0 && c.high >= c.low && Number.isFinite(c.time))
+      .sort((a, b) => a.time - b.time);
+    if (interval !== 'day') {
+      base = filterIntradayToAllowedSession(base);
+      base = stripTrailingIntradayPhantomBars(base);
+      base = dropChartScaleOutliers(base);
+    }
+    return base;
+  }
+  if (options?.platformFaithful) {
+    let base = normalizeChartCandles(candles);
+    if (interval === 'day') {
+      return base;
+    }
+    base = ensureChartInterval(base, interval);
+    base = filterIntradayToTradingWeekdays(base);
+    // Use MCX session window for commodity symbols, NSE window for all others
+    if (options?.isMcxCommodity) {
+      base = filterIntradayToAllowedMcxSession(base);
+    } else {
+      base = filterIntradayToAllowedSession(base);
+    }
+    return dropChartScaleOutliers(
+      base
+        .map((bar) => clampIntradayBarWicks(bar, interval))
+        .filter((c) => c.open > 0 && c.high >= c.low),
+    );
+  }
+  let base = normalizeChartCandles(candles);
+  const multiSession = interval !== 'day' && sessionStartBars(base).length > 1;
+  if (interval !== 'day' && base.length >= 4) {
+    if (!multiSession || base.length < 80) {
+      base = keepLargestContiguousChartSegment(base);
+    }
+    base = dropLeadingMispricedBars(base);
+  }
+  const intervalAligned = interval === 'day' ? base : ensureChartInterval(base, interval);
+  let normalized = filterIntradayToTradingWeekdays(normalizeChartCandles(intervalAligned)).map((bar) =>
     clampIntradayBarWicks(bar, interval),
   );
+  if (interval !== 'day' && normalized.length >= 2) {
+    normalized = dropLeadingMispricedBars(normalized);
+  }
+  if (interval !== 'day') {
+    normalized = filterIntradayToAllowedSession(normalized);
+    normalized = stripTrailingIntradayPhantomBars(normalized);
+    normalized = dropChartScaleOutliers(normalized);
+  }
+  return normalized;
 }
 
 /** Sort ascending, drop invalid OHLC, collapse duplicate timestamps (keep last). */
@@ -468,8 +886,15 @@ function chartBarsSharePriceScale(cached: ChartBar[], incoming: ChartBar[]): boo
   return ratio >= 0.25 && ratio <= 4;
 }
 
-export function mergeChartCandlesStable(cached: ChartBar[], incoming: ChartBar[]): ChartBar[] {
+export function mergeChartCandlesStable(
+  cached: ChartBar[],
+  incoming: ChartBar[],
+  options?: { dhanReplaceOnly?: boolean },
+): ChartBar[] {
   const next = normalizeChartCandles(incoming);
+  if (options?.dhanReplaceOnly) {
+    return next;
+  }
   if (!cached.length) {
     return next;
   }
@@ -478,6 +903,9 @@ export function mergeChartCandlesStable(cached: ChartBar[], incoming: ChartBar[]
     return prev;
   }
   if (!chartBarsSharePriceScale(prev, next)) {
+    return next;
+  }
+  if (next.length >= Math.max(48, Math.floor(prev.length * 0.85)) && next[0].time <= prev[0].time) {
     return next;
   }
   if (next.length >= prev.length && next[0].time <= prev[0].time) {
@@ -490,7 +918,29 @@ export function mergeChartCandlesStable(cached: ChartBar[], incoming: ChartBar[]
   for (const bar of next) {
     byTime.set(bar.time, bar);
   }
-  return normalizeChartCandles([...byTime.values()]);
+  return dropChartScaleOutliers(normalizeChartCandles([...byTime.values()]));
+}
+
+/** Log pipeline step when localStorage `twb-chart-debug` = 1 or URL contains chartDebug=1. */
+export function logChartDatasetPipelineStep(step: string, candles: ChartBar[]): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const params = new URLSearchParams(window.location.search);
+  const enabled =
+    params.get('chartDebug') === '1' ||
+    (typeof localStorage !== 'undefined' && localStorage.getItem('twb-chart-debug') === '1');
+  if (!enabled) {
+    return;
+  }
+  const sorted = normalizeChartCandles(candles);
+  console.info('[CHART-DEBUG-TRACE]', {
+    step,
+    timestamp: new Date().toISOString(),
+    barCount: sorted.length,
+    firstCandle: sorted[0] ?? null,
+    lastCandle: sorted.at(-1) ?? null,
+  });
 }
 
 /** True when `next` only extends or revises the tail of `previous` (same prefix times). */

@@ -1,0 +1,51 @@
+<section class="pss-panel" aria-label="Paper trading strategy switches">
+  <header class="pss-head">
+    <div>
+      <h2>Paper trading switches</h2>
+      <p class="pss-hint">
+        OFF stops new paper entries for that strategy (and its zone live auto). Open positions still exit on stop-loss, target or 15:20.
+        @if (!auth.isAdmin) {
+          Only the admin can change these.
+        }
+      </p>
+    </div>
+    @if (!loading && switches.length) {
+      <span class="pss-count">{{ enabledCount }} / {{ switches.length }} ON</span>
+    }
+  </header>
+
+  @if (error) {
+    <p class="pss-error" role="alert">{{ error }}</p>
+  }
+
+  @if (loading) {
+    <p class="pss-muted" aria-busy="true">Loading switches…</p>
+  } @else {
+    <ul class="pss-list">
+      @for (row of switches; track row.strategyCode) {
+        <li class="pss-row" [class.off]="!row.enabled">
+          <div class="pss-info">
+            <strong>{{ row.label }}</strong>
+            <span class="pss-universe">{{ row.universe }}</span>
+            @if (row.changedUtc) {
+              <span class="pss-changed">Changed {{ row.changedUtc | date: 'd MMM, h:mm a' }}</span>
+            }
+          </div>
+          <button
+            type="button"
+            class="pss-toggle"
+            role="switch"
+            [attr.aria-checked]="row.enabled"
+            [attr.aria-label]="row.label + ' paper trading'"
+            [class.on]="row.enabled"
+            [disabled]="!auth.isAdmin || busy.has(row.strategyCode)"
+            (click)="toggle(row)"
+          >
+            <span class="pss-knob" aria-hidden="true"></span>
+            <span class="pss-state">{{ row.enabled ? 'ON' : 'OFF' }}</span>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</section>

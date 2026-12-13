@@ -3,7 +3,7 @@ import { StrategyPnlQuery } from '../strategies/strategies-page.store';
 import { StrategyTradesSource } from './paper-strategy-navigation.util';
 import { buildPaperStrategyTradesUrl } from './paper-strategy-navigation.util';
 
-const RANGE_VALUES = new Set<TradeHistoryRange>(['today', '1w', '1m']);
+const RANGE_VALUES = new Set<TradeHistoryRange>(['today', '1w', '1m', '3m']);
 
 export interface StrategyCommandCenterQuery {
   strategyId: string;

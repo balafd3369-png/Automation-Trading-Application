@@ -8,6 +8,8 @@ import {
   SymbolSearchHit,
   SymbolSnapshot,
   LiveExecutionSnapshot,
+  LiveTradingToggleSnapshot,
+  PaperStrategySwitch,
   OptionMarketQuote,
   PaperAgentSnapshot,
   PaperTradeHistoryResponse,
@@ -18,6 +20,7 @@ import {
 import {
   StrategyCatalogEntry,
   StrategyFeedResponse,
+  StrategyRecommendationOptionContract,
   StrategyTrackRecordResponse,
   ZoneStrategyRolloutResponse,
 } from './strategies.models';
@@ -42,7 +45,9 @@ import {
   BrokerReconciliationHistoryEntry,
 } from './operations.models';
 import {
+  AdminLoginHistoryEntry,
   AdminPlatformDashboard,
+  AdminUserActivityRow,
   GapAnalyzerResponse,
   GapStudyUniverseResponse,
   OpenVsZonesBoardResponse,
@@ -61,7 +66,8 @@ export class BoardService {
 
   /** Single board fetch (bounded wait so a stuck backend does not pile up connections). */
   fetchBoard(): Observable<BoardResponse> {
-    return this.http.get<BoardResponse>('/api/board').pipe(timeout(10_000));
+    const waitMs = 45_000;
+    return this.http.get<BoardResponse>('/api/board').pipe(timeout(waitMs));
   }
 
   searchSymbols(query: string, limit = 24): Observable<SymbolSearchHit[]> {
@@ -92,10 +98,16 @@ export class BoardService {
     interval = '5minute',
     depth: 'fast' | 'mid' | 'full' = 'full',
   ): Observable<ChartResponse> {
-    const waitMs = depth === 'fast' ? 12_000 : depth === 'mid' ? 16_000 : 25_000;
+    // Index/Dhan charts can take ~18–35s server-side; client must outlive backend budget.
+    const waitMs = depth === 'fast' ? 25_000 : depth === 'mid' ? 45_000 : 60_000;
+    const requestId =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `chart-${Date.now()}`;
     return this.http
       .get<ChartResponse>(`/api/board/chart/${encodeURIComponent(name)}`, {
         params: { interval, depth },
+        headers: { 'X-Correlation-Id': requestId },
       })
       .pipe(timeout(waitMs));
   }
@@ -120,7 +132,7 @@ export class BoardService {
       .get<OptionMarketQuote[]>('/api/board/option-chain', {
         params: { underlying, expiry },
       })
-      .pipe(timeout(30_000));
+      .pipe(timeout(18_000));
   }
 
   paperAgent(): Observable<PaperAgentSnapshot> {
@@ -166,6 +178,17 @@ export class BoardService {
     return this.http.get<StrategyFeedResponse>('/api/strategies/feed');
   }
 
+  recommendationOptionContract(
+    strategyId: string,
+    underlying: string,
+  ): Observable<StrategyRecommendationOptionContract> {
+    return this.http
+      .get<StrategyRecommendationOptionContract>('/api/strategies/recommendation-contract', {
+        params: { strategyId, underlying },
+      })
+      .pipe(timeout(15_000));
+  }
+
   strategyTrackRecord(): Observable<StrategyTrackRecordResponse> {
     return this.http.get<StrategyTrackRecordResponse>('/api/paper-agent/strategy-track-record');
   }
@@ -195,6 +218,22 @@ export class BoardService {
 
   disarmLive(): Observable<LiveExecutionSnapshot> {
     return this.http.post<LiveExecutionSnapshot>('/api/live-agent/disarm', {});
+  }
+
+  setLiveTrading(enabled: boolean): Observable<LiveTradingToggleSnapshot> {
+    return this.http.post<LiveTradingToggleSnapshot>('/api/admin/trading-safety/live-trading', { enabled });
+  }
+
+  liveKillSwitch(): Observable<LiveTradingToggleSnapshot> {
+    return this.http.post<LiveTradingToggleSnapshot>('/api/admin/trading-safety/live-trading/kill-switch', {});
+  }
+
+  paperStrategySwitches(): Observable<PaperStrategySwitch[]> {
+    return this.http.get<PaperStrategySwitch[]>('/api/paper-agent/strategy-switches');
+  }
+
+  setPaperStrategySwitch(strategyCode: string, enabled: boolean): Observable<PaperStrategySwitch> {
+    return this.http.post<PaperStrategySwitch>('/api/paper-agent/strategy-switches', { strategyCode, enabled });
   }
 
   armZoneAutoLive(acknowledgement: string, product: 'MIS' | 'NRML'): Observable<LiveExecutionSnapshot> {
@@ -276,6 +315,10 @@ export class BoardService {
     return this.http.post<{ status: string }>(`/api/operations/notifications/${encodeURIComponent(id)}/read`, {});
   }
 
+  markAllOperationsNotificationsRead(): Observable<{ status: string }> {
+    return this.http.post<{ status: string }>('/api/operations/notifications/read-all', {});
+  }
+
   operationsBrokerHealth(): Observable<OperationsBrokerHealth> {
     return this.http.get<OperationsBrokerHealth>('/api/operations/broker/health').pipe(timeout(10_000));
   }
@@ -308,6 +351,16 @@ export class BoardService {
 
   adminDashboard(): Observable<AdminPlatformDashboard> {
     return this.http.get<AdminPlatformDashboard>('/api/admin/dashboard').pipe(timeout(12_000));
+  }
+
+  adminUserActivity(): Observable<AdminUserActivityRow[]> {
+    return this.http.get<AdminUserActivityRow[]>('/api/admin/users/activity').pipe(timeout(12_000));
+  }
+
+  adminLoginHistory(limit = 20): Observable<AdminLoginHistoryEntry[]> {
+    return this.http
+      .get<AdminLoginHistoryEntry[]>('/api/admin/users/logins', { params: { limit } })
+      .pipe(timeout(12_000));
   }
 
   adminOpenVsZones(): Observable<OpenVsZonesBoardResponse> {

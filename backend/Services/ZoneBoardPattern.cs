@@ -586,7 +586,7 @@ public static class ZoneBoardPattern
         TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(unixSeconds), ist);
 
     private static TimeZoneInfo IndiaTz() =>
-        TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        IndiaStandardTime.Zone;
 
     private static DateOnly IstDate(TimeZoneInfo ist, long unixSeconds)
     {

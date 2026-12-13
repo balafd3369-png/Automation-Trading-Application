@@ -15,6 +15,19 @@ Environment variables use `__` (double underscore) for nesting, e.g. `SystemIden
 cd backend
 dotnet user-secrets set "SystemIdentity:AdminPassword" "Your-Strong-Password"
 dotnet user-secrets set "Broker:ApiKey" "your-mstock-key"
+dotnet user-secrets set "Dhan:ClientId" "YOUR_DHAN_CLIENT_ID"
+dotnet user-secrets set "Dhan:AccessToken" "YOUR_DHAN_ACCESS_TOKEN"
+```
+
+Never commit JWT or API tokens in `appsettings*.json`. Template: `backend/appsettings.Development.example.json`.
+
+Local overrides (gitignored): `backend/appsettings.Development.local.json` for machine-only settings.
+
+**Credential gate (run before commit or in CI):**
+
+```powershell
+.\scripts\validate-appsettings-secrets.ps1
+dotnet test backend/tests/TradeWithBeast.Tests/TradeWithBeast.Tests.csproj --filter FullyQualifiedName~AppsettingsSecretsHygieneTests
 ```
 
 3. Run: `dotnet run` from `backend/`.
@@ -30,11 +43,13 @@ dotnet user-secrets set "Broker:ApiKey" "your-mstock-key"
 | `TradingPlatform` | e.g. `FuturesEnabled` |
 | `Broker` | m.Stock credentials (merged into `MStock` at startup) |
 | `MStock` | Legacy broker section (still supported) |
+| `Dhan` | DhanHQ client id + access token (charts/LTP reference; use user secrets in Development) |
 | `Database` | Provider (`Sqlite` / future `PostgreSQL`), paths |
 | `ConnectionStrings` | `DefaultConnection` (SQLite `Data Source=...` today) |
 | `TradeHistory` | Legacy `DatabasePath` |
 | `Cors` | `AllowedOrigins` array |
 | `Infrastructure` | HTTP timeouts, SignalR, public API URL |
+| `Chart` | `DataPlane`: `Legacy` (default) or `Platform` (Redis/Timescale). **Rollback:** set `Chart__DataPlane=Legacy` and restart API — see `PHASE0-LOCKED-ARCHITECTURE-AND-IMPLEMENTATION.md` §5.5 |
 | `InstrumentLots` | Lot sizes for indices and equity FNO |
 
 ## Startup validation

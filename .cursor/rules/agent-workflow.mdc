@@ -1,0 +1,13 @@
+---
+description: Trade With Beast multi-agent workflow — use when coordinating tasks, handoffs, or specialist agents
+alwaysApply: false
+---
+
+# Agent workflow (Trade With Beast)
+
+- Entry: `@orchestrator-agent` or read `AGENTS.md`
+- Source of truth: `docs/agent-workflow/TASK-REGISTER.json`
+- Before changing task status: run `.\scripts\validate-agent-workflow.ps1 -TaskId <id>`
+- Architecture-agent has final approval authority
+- Never skip Stage 2 before Stage 3 (`DEPENDENCY-MAP.md`)
+- No secrets in reports; no live trading or deploy without human approval

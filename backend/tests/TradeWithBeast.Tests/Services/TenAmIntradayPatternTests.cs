@@ -8,7 +8,7 @@ public sealed class TenAmIntradayPatternTests
     [Fact]
     public void HighFade_uses_fifteen_minute_break_candle_stop_plus_ten_points()
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var day = new DateTime(2026, 9, 29, 0, 0, 0);
         var bars = new List<ChartBar>
         {

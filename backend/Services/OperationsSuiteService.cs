@@ -433,6 +433,8 @@ public sealed class OperationsSuiteService
 
     public void MarkNotificationRead(string id) => _ops.MarkNotificationRead(id);
 
+    public void MarkAllNotificationsRead() => _ops.MarkAllNotificationsRead();
+
     public void SaveJournalNotes(string tradeId, string notes) => _ops.SaveJournalNotes(tradeId, notes);
 
     public async Task<OperationsEmergencyResult> ExecuteEmergencyAsync(

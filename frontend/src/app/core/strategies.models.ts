@@ -89,6 +89,42 @@ export interface StrategyLiveRecommendation {
   canPaperTrade: boolean;
 }
 
+export interface StrategyRecommendationLeg {
+  instrumentType: string;
+  side: string;
+  symbol: string;
+  underlying: string;
+  strike: number | null;
+  optionRight: string | null;
+  expiryYmd: string | null;
+  premium: number;
+  quantity: number;
+}
+
+export interface StrategyRecommendationOptionContract {
+  available: boolean;
+  validated: boolean;
+  validationErrors: string[];
+  strategyId: string;
+  strategyName: string;
+  underlying: string;
+  direction: string;
+  headline: string;
+  reason: string[];
+  instrumentType: string;
+  symbol: string | null;
+  expiryYmd: string | null;
+  strike: number | null;
+  optionRight: 'CE' | 'PE' | string | null;
+  premium: number | null;
+  quantity: number | null;
+  multiLeg: boolean;
+  legCount: number;
+  legs: StrategyRecommendationLeg[];
+  structureSummary: string[];
+  primaryLegIndex: number | null;
+}
+
 export interface StrategyMonthlyStat {
   strategyId: string;
   strategyName: string;

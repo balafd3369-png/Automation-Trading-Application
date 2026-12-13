@@ -1,0 +1,53 @@
+﻿# Timescale snapshot — 2026-11-22T11:49:10.9123124Z
+# container: automation-trading-application-timescaledb-1
+
+=== total rows ===
+ total_rows 
+------------
+        369
+(1 row)
+
+
+=== rows by symbol / interval ===
+  symbol   | interval | rows 
+-----------+----------+------
+ BANKNIFTY | 15minute |   28
+ BANKNIFTY | 5minute  |   34
+ BANKNIFTY | minute   |   61
+ FINNIFTY  | 15minute |   28
+ FINNIFTY  | 5minute  |   34
+ FINNIFTY  | minute   |   61
+ NIFTY     | 15minute |   28
+ NIFTY     | 5minute  |   34
+ NIFTY     | minute   |   61
+(9 rows)
+
+
+=== relation size (bytes) ===
+ relation_bytes 
+----------------
+          24576
+(1 row)
+
+
+=== EXPLAIN ANALYZE — NIFTY 5minute last 500 bars ===
+                                                                           QUERY PLAN                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1.10..1.12 rows=1 width=144) (actual time=1.378..1.439 rows=34 loops=1)
+   Buffers: shared hit=192
+   ->  Custom Scan (DeferredChunkAppend) on candles  (cost=1.10..1.12 rows=1 width=144) (actual time=1.376..1.435 rows=34 loops=1)
+         Order: bar_time DESC
+         Filter: ((symbol = 'NIFTY'::text)) AND (("interval" = '5minute'::text))
+         Chunks Visited: 1
+         ->  Limit  (cost=0.27..8.60 rows=34 width=48) (actual time=0.025..0.037 rows=34 loops=1)
+               Buffers: shared hit=8
+               ->  Index Scan Backward using "1_candles_pkey" on _hyper_1_1_chunk  (cost=0.27..8.60 rows=34 width=48) (actual time=0.024..0.034 rows=34 loops=1)
+                     Index Cond: ((symbol = 'NIFTY'::text) AND ("interval" = '5minute'::text))
+                     Buffers: shared hit=8
+         Buffers: shared hit=192
+ Planning:
+   Buffers: shared hit=555
+ Planning Time: 2.842 ms
+ Execution Time: 1.630 ms
+(16 rows)
+

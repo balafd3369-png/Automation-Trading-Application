@@ -4,6 +4,7 @@ using TradeWithBeast.Broker;
 using TradeWithBeast.Configuration;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
+using TradeWithBeast.Tests.Broker;
 
 namespace TradeWithBeast.Tests.Services;
 
@@ -180,7 +181,7 @@ public sealed class SystemIncidentPhase3Tests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Database:SqlitePath"] = Path.GetTempFileName() })
             .Build();
         var store = new SystemHealthStore(configuration, new DatabaseOptions(), NullLogger<SystemHealthStore>.Instance);
-        var brokers = new BrokerConnectionManager(new Phase1HealthMarketClient(), new Phase1HealthOrderClient());
+        var brokers = BrokerConnectionTestKit.Connect(new Phase1HealthMarketClient(), new Phase1HealthOrderClient());
         var board = new Phase1HealthBoardSource();
         var probes = new SystemHealthInfrastructureProbes(
             options,

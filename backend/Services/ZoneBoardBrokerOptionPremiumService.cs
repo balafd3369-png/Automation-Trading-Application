@@ -104,7 +104,7 @@ public sealed class ZoneBoardBrokerOptionPremiumService
         DateTimeOffset timeIst,
         CancellationToken ct)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var local = TimeZoneInfo.ConvertTime(timeIst, ist);
         var sessionDate = DateOnly.FromDateTime(local.DateTime);
         var candles = await LoadSessionCandlesAsync(broker, exchange, token, sessionDate, ct);
@@ -145,7 +145,7 @@ public sealed class ZoneBoardBrokerOptionPremiumService
             }
         }
 
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var day = sessionDate.ToDateTime(TimeOnly.MinValue);
         var fromIst = new DateTimeOffset(day.AddHours(9).AddMinutes(15), ist.GetUtcOffset(day.AddHours(9).AddMinutes(15)));
         var toIst = new DateTimeOffset(day.AddHours(15).AddMinutes(30), ist.GetUtcOffset(day.AddHours(15).AddMinutes(30)));

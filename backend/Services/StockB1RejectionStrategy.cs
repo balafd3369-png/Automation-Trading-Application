@@ -15,7 +15,7 @@ public sealed class StockB1RejectionStrategy(
         IReadOnlyList<MarketContextSnapshot> context,
         IReadOnlyDictionary<string, decimal> previous)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var istDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist).DateTime);
 
         foreach (var index in context.Where(x => IndexUniverse.IsIndex(x.Symbol)))

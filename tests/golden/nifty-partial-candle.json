@@ -1,0 +1,22 @@
+{
+  "description": "NIFTY 5m bucket 09:15–09:19 IST — partial ticks mid-session (fixture for IntradayTickBuilder)",
+  "interval": "5minute",
+  "todayOpen": 25800.0,
+  "sessionDate": "2026-11-20",
+  "ticks": [
+    { "timeIst": "2026-11-20T09:15:10+05:30", "last": 25805.5 },
+    { "timeIst": "2026-11-20T09:16:22+05:30", "last": 25812.0 },
+    { "timeIst": "2026-11-20T09:17:55+05:30", "last": 25808.25 },
+    { "timeIst": "2026-11-20T09:19:40+05:30", "last": 25815.75 }
+  ],
+  "expectedBars": [
+    {
+      "timeUnix": 1763607900,
+      "open": 25800.0,
+      "high": 25815.75,
+      "low": 25800.0,
+      "close": 25815.75,
+      "note": "timeUnix is illustrative — test should compute bucket from ChartSessionMerger"
+    }
+  ]
+}

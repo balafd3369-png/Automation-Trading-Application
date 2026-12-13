@@ -8,7 +8,7 @@ public sealed class ChartSessionMergerIntervalTests
     [Fact]
     public void EnsureInterval_resamples_minute_spacing_to_five_minute()
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var sessionStart = new DateTimeOffset(
             DateTime.SpecifyKind(new DateTime(2026, 11, 10, 9, 15, 0), DateTimeKind.Unspecified),
             ist.GetUtcOffset(new DateTime(2026, 11, 10, 9, 15, 0)));

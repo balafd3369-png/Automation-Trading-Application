@@ -1,0 +1,190 @@
+﻿SYM=RELIANCE
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=RELIANCE
+[2026-11-25T05:15:03.566Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=vvDw9_AaG9UsDkIBc7gq4A.
+connected=1 failed=0
+[2026-11-25T05:15:48.583Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "RELIANCE",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 3,
+  "finishedAt": "2026-11-25T05:15:48.583Z"
+}
+
+SYM=TCS
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=TCS
+[2026-11-25T05:15:48.836Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=vh4XUs4fcmVuU1lpDUNfvA.
+connected=1 failed=0
+[2026-11-25T05:16:33.852Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "TCS",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 0,
+  "finishedAt": "2026-11-25T05:16:33.852Z"
+}
+
+SYM=INFY
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=INFY
+[2026-11-25T05:16:34.105Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=yF6ijlYC4SXMo9YFW1v-Fg.
+connected=1 failed=0
+[2026-11-25T05:17:19.121Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "INFY",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 3,
+  "finishedAt": "2026-11-25T05:17:19.122Z"
+}
+
+SYM=HDFCBANK
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=HDFCBANK
+[2026-11-25T05:17:19.497Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=ELkRCjn9Cz7ffrEP9l_mMQ.
+connected=1 failed=0
+[2026-11-25T05:18:04.516Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "HDFCBANK",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 2,
+  "finishedAt": "2026-11-25T05:18:04.517Z"
+}
+
+SYM=ICICIBANK
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=ICICIBANK
+[2026-11-25T05:18:04.868Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=51wjz5Ju7Lx0IlHq6WEaIA.
+connected=1 failed=0
+[2026-11-25T05:18:49.894Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "ICICIBANK",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 2,
+  "finishedAt": "2026-11-25T05:18:49.895Z"
+}
+
+SYM=SBIN
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=SBIN
+[2026-11-25T05:18:50.130Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=zKRq3rYfCpsXgqsvXVl0bA.
+connected=1 failed=0
+[2026-11-25T05:19:35.141Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "SBIN",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 2,
+  "finishedAt": "2026-11-25T05:19:35.142Z"
+}
+
+SYM=ITC
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=ITC
+[2026-11-25T05:19:35.531Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=qmfVC6QL4kEYoSB2aPSazg.
+connected=1 failed=0
+[2026-11-25T05:20:20.548Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "ITC",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 2,
+  "finishedAt": "2026-11-25T05:20:20.549Z"
+}
+
+SYM=LT
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=LT
+[2026-11-25T05:20:20.850Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=K8gAdb3e4909A9Y0uBW8JQ.
+connected=1 failed=0
+[2026-11-25T05:21:05.863Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "LT",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 3,
+  "finishedAt": "2026-11-25T05:21:05.864Z"
+}
+
+SYM=BHARTIARTL
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=BHARTIARTL
+[2026-11-25T05:21:06.139Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=HC2ZemCnHCUONN2ufPe3hA.
+connected=1 failed=0
+[2026-11-25T05:21:51.157Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "BHARTIARTL",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 2,
+  "finishedAt": "2026-11-25T05:21:51.158Z"
+}
+
+SYM=KOTAKBANK
+ChartHub fan-out: 1 clients -> http://127.0.0.1:45211/hubs/chart symbol=KOTAKBANK
+[2026-11-25T05:21:51.395Z] Information: WebSocket connected to ws://127.0.0.1:45211/hubs/chart?id=1PJ5fmPJvpYlxQcxKeOZPA.
+connected=1 failed=0
+[2026-11-25T05:22:36.421Z] Information: Connection disconnected.
+{
+  "hubUrl": "http://127.0.0.1:45211/hubs/chart",
+  "symbol": "KOTAKBANK",
+  "interval": "5minute",
+  "clients": 1,
+  "durationSec": 45,
+  "connected": 1,
+  "failed": 0,
+  "failureRate": 0,
+  "disconnects": 1,
+  "messages": 0,
+  "finishedAt": "2026-11-25T05:22:36.422Z"
+}
+

@@ -136,6 +136,12 @@ export const routes: Routes = [
       import('./dashboard/select-stock-page.component').then((m) => m.SelectStockPageComponent),
     ...protectedShell,
   },
+  {
+    path: 'market/zone-map',
+    loadComponent: () =>
+      import('./dashboard/zone-trading-board.component').then((m) => m.ZoneTradingBoardComponent),
+    ...protectedShell,
+  },
   { path: 'strategies', component: EmptyRouteComponent, ...protectedShell },
   { path: 'strategies/:strategyId', component: EmptyRouteComponent, ...protectedShell },
   { path: 'intelligence', component: EmptyRouteComponent, ...protectedShell },

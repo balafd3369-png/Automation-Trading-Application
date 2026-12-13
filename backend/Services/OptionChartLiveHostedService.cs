@@ -1,6 +1,6 @@
 namespace TradeWithBeast.Services;
 
-/// <summary>Polls live option premiums for watched option charts (~1s) and pushes chartLive.</summary>
+/// <summary>~1s chartLive push for watched option premiums and index/equity spot charts.</summary>
 public sealed class OptionChartLiveHostedService : BackgroundService
 {
     private readonly MockMarketService _market;
@@ -25,6 +25,7 @@ public sealed class OptionChartLiveHostedService : BackgroundService
             try
             {
                 await _market.PublishWatchedOptionChartsLiveAsync(stoppingToken);
+                await _market.PublishWatchedSpotChartsLiveAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

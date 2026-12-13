@@ -25,8 +25,9 @@ public sealed class AdminPlatformService
     public AdminPlatformDashboard GetDashboard()
     {
         var allUsers = _users.ListUsers();
-        var today = DateTimeOffset.UtcNow.Date;
-        var loginsToday = _users.ListLoginHistory(500).Count(e => e.At.UtcDateTime.Date == today);
+        var today = NseCashSession.IstToday();
+        var loginsToday = _users.ListLoginHistory(500)
+            .Count(e => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(e.At, IndiaStandardTime.Zone).Date) == today);
         var paperToday = _history.CountManualPaperTradesOnDate(DateTimeOffset.UtcNow);
         var openPositions = _history.CountOpenManualPaperPositionsGlobal();
         var top = BuildTopUsers(allUsers);

@@ -21,6 +21,22 @@ public sealed class BoardQuoteVerificationTests
     }
 
     [Fact]
+    public void IsCatalogPlaceholderPrice_detects_100_ltp_when_previous_close_is_midcap()
+    {
+        var canbk = new BoardQuoteVerification.LiveSymbolFields(
+            "CANBK", 100m, 100m, 136.38m, 132.5m, 132.96m, 10794, DateTimeOffset.UtcNow);
+        Assert.True(BoardQuoteVerification.IsCatalogPlaceholderPrice(canbk));
+    }
+
+    [Fact]
+    public void IsCatalogPlaceholderPrice_detects_100_on_low_priced_equity_when_anchor_below_105()
+    {
+        var idfc = new BoardQuoteVerification.LiveSymbolFields(
+            "IDFCFIRSTB", 100m, 100m, 85.34m, 83.22m, 83.69m, 10794, DateTimeOffset.UtcNow);
+        Assert.True(BoardQuoteVerification.IsCatalogPlaceholderPrice(idfc));
+    }
+
+    [Fact]
     public void HasVerifiedLiveQuote_requires_token_timestamp_and_non_seed_when_broker_on()
     {
         var seed = new BoardQuoteVerification.LiveSymbolFields(

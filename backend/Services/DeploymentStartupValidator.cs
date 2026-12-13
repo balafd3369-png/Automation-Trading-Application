@@ -13,6 +13,7 @@ public static class DeploymentStartupValidator
         SystemIdentityOptions identity,
         LiveExecutionOptions live,
         MStockOptions broker,
+        DhanOptions dhan,
         DatabaseOptions database,
         CorsOptions cors,
         InfrastructureOptions infrastructure,
@@ -22,10 +23,11 @@ public static class DeploymentStartupValidator
         LogCheck(logger, identity.RequireAuthentication, "RequireAuthentication", "Authentication required for APIs");
         LogCheck(logger, !identity.AllowAnonymousLocalUser, "AllowAnonymousLocalUser", "Anonymous local-user fallback disabled");
 
-        if (live.Enabled)
+        var liveAllowed = live.ServerAllowed || live.Enabled;
+        if (liveAllowed)
         {
             logger.LogWarning(
-                "DEPLOYMENT CHECK WARNING: LiveTrading:Enabled=true. Real-money orders can be submitted when armed.");
+                "DEPLOYMENT CHECK WARNING: LiveTrading:Enabled=true. An admin can switch on real-money orders from the dashboard.");
         }
         else
         {
@@ -82,7 +84,27 @@ public static class DeploymentStartupValidator
                 + "Plan PostgreSQL (ConnectionStrings__DefaultConnection + Database__Provider=PostgreSQL) for multi-instance scale.");
         }
 
-        if (live.Enabled && environment.IsProduction())
+        if (liveAllowed && dhan.Enabled && dhan.ReplaceMStockBroker)
+        {
+            var dhanOk = !string.IsNullOrWhiteSpace(dhan.ClientId)
+                && !string.IsNullOrWhiteSpace(dhan.AccessToken);
+            if (environment.IsProduction() && !dhanOk)
+            {
+                throw new InvalidOperationException(
+                    "DEPLOYMENT CHECK FAIL: LiveTrading with Dhan-only broker requires Dhan__ClientId and Dhan__AccessToken.");
+            }
+
+            if (!dhanOk)
+            {
+                logger.LogWarning(
+                    "DEPLOYMENT CHECK WARNING: Dhan-only mode but Dhan credentials are missing — board will stay on demo prices.");
+            }
+            else
+            {
+                logger.LogInformation("DEPLOYMENT CHECK PASS: Dhan trading credentials configured");
+            }
+        }
+        else if (liveAllowed && environment.IsProduction())
         {
             if (!AppConfigurationBinder.BrokerCredentialsConfigured(broker))
             {
@@ -93,7 +115,7 @@ public static class DeploymentStartupValidator
 
             logger.LogInformation("DEPLOYMENT CHECK PASS: Broker API key configured for live trading");
         }
-        else if (live.Enabled)
+        else if (liveAllowed)
         {
             if (!AppConfigurationBinder.BrokerCredentialsConfigured(broker))
             {

@@ -1,4 +1,4 @@
-﻿using TradeWithBeast.Models;
+using TradeWithBeast.Models;
 using TradeWithBeast.Services;
 
 namespace TradeWithBeast.Tests.Services;
@@ -16,7 +16,7 @@ public sealed class GapDayStudyTests
 
     private static List<ChartBar> SyntheticFiveMinuteHistory()
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var start = new DateTime(2026, 1, 6, 9, 15, 0);
         var bars = new List<ChartBar>();
         decimal price = 1000m;

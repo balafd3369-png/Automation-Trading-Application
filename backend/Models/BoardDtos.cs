@@ -37,7 +37,10 @@ public sealed record SymbolSnapshot(
     DateTimeOffset? DataTimestamp = null,
     bool QuoteVerified = true,
     QuoteSourceQuality QuoteQuality = QuoteSourceQuality.SeedData,
-    DateTimeOffset? QuoteTimestamp = null);
+    DateTimeOffset? QuoteTimestamp = null,
+    bool ZonesVerified = false,
+    string ZoneSource = "",
+    string ZoneOracleSymbol = "NIFTY");
 
 public sealed record ChartBar(long Time, decimal Open, decimal High, decimal Low, decimal Close);
 
@@ -49,7 +52,8 @@ public sealed record ChartResponse(
     decimal B1,
     decimal S,
     decimal S1,
-    decimal S2);
+    decimal S2,
+    ChartSource ChartSource = ChartSource.Synthetic);
 
 public sealed record OptionChartResponse(
     string Name,

@@ -16,7 +16,7 @@ export interface OptionContractTicket {
   previousClose?: number;
 }
 
-const INDEX_NAMES = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'SENSEX']);
+const INDEX_NAMES = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX']);
 
 export function tradeTicketExchange(
   instrumentType: ManualInstrumentType,

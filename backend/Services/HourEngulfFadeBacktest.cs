@@ -130,7 +130,7 @@ public static class HourEngulfFadeBacktest
 
     private static (DateOnly Day, decimal Close, decimal NextOpen)? ResolveOhlc(IReadOnlyList<ChartBar> bars, DateOnly patternDay)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var daily = bars
             .GroupBy(b => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(b.Time), ist).DateTime))
             .OrderBy(x => x.Key)

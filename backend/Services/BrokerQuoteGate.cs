@@ -53,6 +53,15 @@ public static class BrokerQuoteGate
             var max = IndexUniverse.IsIndex(symbolName) ? MaxIndexDeviation : MaxStockDeviation;
             if (deviation > max)
             {
+                if (IndexUniverse.IsIndex(symbolName) && previousClose > 0)
+                {
+                    var vsPrev = Math.Abs(incomingLast - previousClose) / previousClose;
+                    if (vsPrev <= max)
+                    {
+                        return new(true, RejectReason.None, previousClose);
+                    }
+                }
+
                 return new(false, RejectReason.DeviationFromAnchor, anchor);
             }
         }
@@ -119,7 +128,10 @@ public static class BrokerQuoteGate
     }
 
     /// <summary>Drop corrupt historical bars (bad broker chunks) before they reach the chart API.</summary>
-    public static List<ChartBar> FilterBrokerIntradayBars(IReadOnlyList<ChartBar> bars, string interval)
+    public static List<ChartBar> FilterBrokerIntradayBars(
+        IReadOnlyList<ChartBar> bars,
+        string interval,
+        bool dhanFaithful = false)
     {
         if (bars.Count == 0)
         {
@@ -131,27 +143,27 @@ public static class BrokerQuoteGate
         decimal? priorClose = null;
         foreach (var bar in ordered)
         {
-            var clamped = ChartBarSanitizer.ClampWicks(bar, interval);
-            if (!IsBarPlausible(clamped, priorClose))
+            var row = dhanFaithful ? bar : ChartBarSanitizer.ClampWicks(bar, interval);
+            if (!IsBarPlausible(row, priorClose, dhanFaithful))
             {
                 continue;
             }
 
-            clean.Add(clamped);
-            priorClose = clamped.Close;
+            clean.Add(row);
+            priorClose = row.Close;
         }
 
         return clean;
     }
 
-    private static bool IsBarPlausible(ChartBar bar, decimal? priorClose)
+    private static bool IsBarPlausible(ChartBar bar, decimal? priorClose, bool dhanFaithful = false)
     {
         if (bar.Open <= 0 || bar.Close <= 0 || bar.High < bar.Low)
         {
             return false;
         }
 
-        if (priorClose is null or <= 0)
+        if (dhanFaithful || priorClose is null or <= 0)
         {
             return true;
         }

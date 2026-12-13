@@ -26,9 +26,15 @@ Prerequisites: local tag `v1.0.0-restricted-prod-2026.11.16` pushed; checksums v
 ```powershell
 cd Automation-Trading-Application
 git push origin dev/v2-multi-broker
-git push origin v1.0.0-restricted-prod-2026.11.16
 .\deploy\digitalocean\deploy-release.ps1
-# Compare SHA-256 to docs/RELEASE-CHECKSUMS.json
+.\deploy\digitalocean\preflight.ps1
+# Update docs/RELEASE-CHECKSUMS.json from build-manifest.json if this is a new release cut
+```
+
+Upload (Phase 9C) **only after** G3:
+
+```powershell
+.\deploy\digitalocean\upload-release.ps1 -Server <DROPLET_IP> -IdentityFile <key> -IUnderstandG3Required
 ```
 
 ### 2. Create Droplet (DigitalOcean dashboard)

@@ -214,7 +214,7 @@ public static class PaperTradeEconomics
             }
         }
 
-        log?.LogInformation(
+        log?.LogDebug(
             "Paper trade economics symbol={Symbol} entryPrice={EntryPrice} exitPrice={ExitPrice} qty={Qty} capital={Capital} pnl={Pnl}",
             trade.Underlying,
             entryPrice,

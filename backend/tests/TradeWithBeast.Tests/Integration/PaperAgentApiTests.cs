@@ -93,14 +93,67 @@ public sealed class PaperAgentApiTests : IClassFixture<TestWebApplicationFactory
     [Fact]
     public async Task Live_execution_is_default_off_and_cannot_be_armed()
     {
-        var snapshot = await _client.GetFromJsonAsync<LiveExecutionSnapshot>("/api/live-agent");
+        using var anonymous = await _client.GetAsync("/api/live-agent");
+        Assert.Contains(anonymous.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+
+        var token = await TestAuthHelper.LoginAdminAsync(_client, "admin@test.local", TestAuthHelper.DefaultAdminPassword);
+        using var get = new HttpRequestMessage(HttpMethod.Get, "/api/live-agent");
+        get.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        using var getResponse = await _client.SendAsync(get);
+        var snapshot = await getResponse.Content.ReadFromJsonAsync<LiveExecutionSnapshot>();
         Assert.NotNull(snapshot);
         Assert.False(snapshot!.FeatureEnabled);
         Assert.False(snapshot.Armed);
 
-        using var response = await _client.PostAsJsonAsync(
-            "/api/live-agent/arm",
-            new ArmLiveRequest(LiveExecutionCoordinator.ArmAcknowledgement));
+        using var arm = new HttpRequestMessage(HttpMethod.Post, "/api/live-agent/arm");
+        arm.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        arm.Content = JsonContent.Create(new ArmLiveRequest(LiveExecutionCoordinator.ArmAcknowledgement));
+        using var response = await _client.SendAsync(arm);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Paper_strategy_switches_default_on_and_admin_can_toggle()
+    {
+        var initial = await _client.GetFromJsonAsync<List<PaperStrategySwitch>>("/api/paper-agent/strategy-switches");
+        Assert.NotNull(initial);
+        Assert.Equal(PaperStrategySwitchStore.Strategies.Count, initial!.Count);
+        Assert.Contains(initial, s => s.StrategyCode == ZoneBoardPattern.S2BounceLong);
+
+        using var anonymous = await _client.PostAsJsonAsync(
+            "/api/paper-agent/strategy-switches",
+            new PaperStrategySwitchRequest { StrategyCode = ZoneBoardPattern.S2BounceLong, Enabled = false });
+        Assert.Contains(anonymous.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden });
+
+        var token = await TestAuthHelper.LoginAdminAsync(_client, "admin@test.local", TestAuthHelper.DefaultAdminPassword);
+        async Task<HttpResponseMessage> SetAsync(string code, bool enabled)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/paper-agent/strategy-switches");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            request.Content = JsonContent.Create(new PaperStrategySwitchRequest { StrategyCode = code, Enabled = enabled });
+            return await _client.SendAsync(request);
+        }
+
+        using (var off = await SetAsync(ZoneBoardPattern.S2BounceLong, false))
+        {
+            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        }
+
+        var afterOff = await _client.GetFromJsonAsync<List<PaperStrategySwitch>>("/api/paper-agent/strategy-switches");
+        Assert.False(afterOff!.Single(s => s.StrategyCode == ZoneBoardPattern.S2BounceLong).Enabled);
+        Assert.True(afterOff.Single(s => s.StrategyCode == ZoneBoardPattern.B1BreakLong).Enabled);
+
+        using (var unknown = await SetAsync("NOT_A_STRATEGY", false))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        }
+
+        using (var on = await SetAsync(ZoneBoardPattern.S2BounceLong, true))
+        {
+            Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        }
+
+        var afterOn = await _client.GetFromJsonAsync<List<PaperStrategySwitch>>("/api/paper-agent/strategy-switches");
+        Assert.True(afterOn!.Single(s => s.StrategyCode == ZoneBoardPattern.S2BounceLong).Enabled);
     }
 }

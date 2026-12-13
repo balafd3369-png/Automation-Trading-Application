@@ -1,19 +1,94 @@
-<section class="dash">
+<div class="dash">
+
+  <!-- ── HEADER ──────────────────────────────────────────────────────────── -->
   <header class="dash-head">
-    <div>
-      <h1>My dashboard</h1>
-      <p class="dash-welcome">
-        Welcome, <strong>{{ auth.user?.displayName }}</strong>
-        <span class="dash-email">{{ auth.user?.email }}</span>
-      </p>
+    <div class="dash-brand">
+      <span class="dash-brand__icon">⚡</span>
+      <span class="dash-brand__text">Trade<strong>Beast</strong></span>
     </div>
-    <button type="button" class="dash-logout" (click)="logout()">Logout</button>
+    <div class="dash-head__right">
+      <span class="dash-session" [class.dash-session--live]="boardConnected">
+        <span class="dash-pulse" [class.dash-pulse--on]="boardConnected"></span>
+        {{ boardConnected ? 'Market Live' : 'Connecting…' }}
+      </span>
+      <span class="dash-user">{{ auth.user?.displayName }}</span>
+      <button type="button" class="dash-logout" (click)="logout()">Sign out</button>
+    </div>
   </header>
 
+  <!-- ── INDEX PULSE ─────────────────────────────────────────────────────── -->
+  @if (indexQuotes.length > 0) {
+    <div class="idx-grid">
+      @for (q of indexQuotes; track q.name) {
+        <div
+          class="idx-card"
+          [class.idx-card--up]="q.sign > 0"
+          [class.idx-card--down]="q.sign < 0"
+        >
+          <div class="idx-card__header">
+            <span class="idx-card__name">{{ q.displayName }}</span>
+            <span class="idx-card__quality" [class.idx-card__quality--live]="q.isLive">
+              {{ q.isLive ? 'LIVE' : 'CLOSE' }}
+            </span>
+          </div>
+
+          <div class="idx-card__price">{{ q.last | number:'1.2-2' }}</div>
+
+          <div
+            class="idx-card__change"
+            [class.pos]="q.sign > 0"
+            [class.neg]="q.sign < 0"
+            [class.neu]="q.sign === 0"
+          >
+            <span class="idx-arrow">{{ q.sign > 0 ? '▲' : q.sign < 0 ? '▼' : '—' }}</span>
+            {{ q.change | number:'1.2-2' }}
+            <span class="idx-pct">&nbsp;({{ q.changePct | number:'1.2-2' }}%)</span>
+          </div>
+
+          <!-- Sparkline -->
+          <svg
+            class="idx-sparkline"
+            viewBox="0 0 120 30"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            @if (q.sparkPoints) {
+              <polyline
+                [attr.points]="q.sparkPoints"
+                fill="none"
+                [attr.stroke]="q.sign >= 0 ? '#4ade80' : '#f87171'"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+                stroke-linecap="round"
+              />
+            }
+          </svg>
+
+          <div class="idx-card__range">
+            <span class="idx-range__low">L&nbsp;{{ q.dayLow | number:'1.0-0' }}</span>
+            <span class="idx-range__sep">·</span>
+            <span class="idx-range__high">H&nbsp;{{ q.dayHigh | number:'1.0-0' }}</span>
+          </div>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="idx-skeleton">
+      @for (_ of [0,1,2,3]; track $index) {
+        <div class="idx-skeleton__card">
+          <div class="idx-skeleton__bar idx-skeleton__bar--name"></div>
+          <div class="idx-skeleton__bar idx-skeleton__bar--price"></div>
+          <div class="idx-skeleton__bar idx-skeleton__bar--change"></div>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ── QUICK NAV ───────────────────────────────────────────────────────── -->
   <nav class="dash-quick" aria-label="Quick actions">
-    <a routerLink="/market" class="dash-quick-btn dash-quick-btn--primary">Open Market</a>
+    <a routerLink="/market" class="dash-quick-btn dash-quick-btn--primary">↗ Market</a>
     <a routerLink="/manual" class="dash-quick-btn">Manual Trades</a>
-    <a routerLink="/trades/history" class="dash-quick-btn">Trade History</a>
+    <a routerLink="/trades/history" class="dash-quick-btn">History</a>
   </nav>
 
   @if (loadError) {
@@ -21,65 +96,83 @@
   }
 
   @if (!summary && !loadError) {
-    <p class="dash-loading">Loading your dashboard…</p>
+    <div class="dash-loading-row">
+      <span class="dash-spinner"></span>
+      <span>Loading portfolio…</span>
+    </div>
   }
 
   @if (summary) {
+
+    <!-- ── KPI STRIP ─────────────────────────────────────────────────────── -->
     <div class="dash-kpis">
       <article class="dash-kpi">
-        <span>Paper capital</span>
-        <strong>₹{{ summary.paperCapital | number: '1.0-0' }}</strong>
+        <span class="dash-kpi__label">Paper capital</span>
+        <strong class="dash-kpi__value">₹{{ summary.paperCapital | number:'1.0-0' }}</strong>
       </article>
       <article class="dash-kpi">
-        <span>Available</span>
-        <strong>₹{{ summary.availableCapital | number: '1.0-0' }}</strong>
+        <span class="dash-kpi__label">Available</span>
+        <strong class="dash-kpi__value">₹{{ summary.availableCapital | number:'1.0-0' }}</strong>
       </article>
       <article class="dash-kpi">
-        <span>Open positions</span>
-        <strong>{{ summary.openPositions }}</strong>
+        <span class="dash-kpi__label">Open positions</span>
+        <strong class="dash-kpi__value">{{ summary.openPositions }}</strong>
       </article>
-      <article class="dash-kpi">
-        <span>All-time P&amp;L</span>
-        <strong [class.pos]="summary.realizedPnL + summary.unrealizedPnL > 0" [class.neg]="summary.realizedPnL + summary.unrealizedPnL < 0">
-          ₹{{ summary.realizedPnL + summary.unrealizedPnL | number: '1.2-2' }}
+      <article class="dash-kpi dash-kpi--accent">
+        <span class="dash-kpi__label">All-time P&amp;L</span>
+        <strong
+          class="dash-kpi__value"
+          [class.pos]="summary.realizedPnL + summary.unrealizedPnL > 0"
+          [class.neg]="summary.realizedPnL + summary.unrealizedPnL < 0"
+        >
+          ₹{{ summary.realizedPnL + summary.unrealizedPnL | number:'1.0-0' }}
         </strong>
       </article>
     </div>
 
-    <section class="dash-card" aria-labelledby="today-summary-title">
-      <h2 id="today-summary-title">Today&apos;s summary</h2>
-      <div class="dash-today-grid">
-        <div class="dash-today-item">
-          <span>Today&apos;s trades</span>
-          <strong>{{ todayStats.tradeCount }}</strong>
-        </div>
-        <div class="dash-today-item">
-          <span>Today&apos;s P&amp;L</span>
-          <strong [class.pos]="todayStats.pnl > 0" [class.neg]="todayStats.pnl < 0">
-            ₹{{ todayStats.pnl | number: '1.2-2' }}
-          </strong>
-        </div>
-        <div class="dash-today-item">
-          <span>Win rate</span>
-          <strong>{{ todayStats.winRate | number: '1.0-0' }}%</strong>
-        </div>
-        <div class="dash-today-item">
-          <span>Best trade</span>
-          <strong>{{ todayStats.best != null ? ('₹' + (todayStats.best | number: '1.2-2')) : '—' }}</strong>
-        </div>
-        <div class="dash-today-item">
-          <span>Worst trade</span>
-          <strong>{{ todayStats.worst != null ? ('₹' + (todayStats.worst | number: '1.2-2')) : '—' }}</strong>
-        </div>
-      </div>
-      @if (todayStats.tradeCount === 0) {
-        <p class="dash-hint">No trades closed today yet. Intraday activity will show here once you trade.</p>
-      }
-    </section>
-
+    <!-- ── MAIN 2-COL ─────────────────────────────────────────────────────── -->
     <div class="dash-columns">
-      <section class="dash-card" aria-labelledby="recent-trades-title">
-        <h2 id="recent-trades-title">Recent trades</h2>
+
+      <!-- Today's summary -->
+      <section class="dash-card" aria-labelledby="today-title">
+        <h2 class="dash-card__title" id="today-title">Today</h2>
+        <div class="dash-today-grid">
+          <div class="dash-today-item">
+            <span>Trades</span>
+            <strong>{{ todayStats.tradeCount }}</strong>
+          </div>
+          <div class="dash-today-item">
+            <span>P&amp;L</span>
+            <strong
+              [class.pos]="todayStats.pnl > 0"
+              [class.neg]="todayStats.pnl < 0"
+            >₹{{ todayStats.pnl | number:'1.0-0' }}</strong>
+          </div>
+          <div class="dash-today-item">
+            <span>Win rate</span>
+            <strong>{{ todayStats.winRate | number:'1.0-0' }}%</strong>
+          </div>
+          <div class="dash-today-item">
+            <span>Best</span>
+            <strong class="pos">
+              {{ todayStats.best != null ? ('₹' + (todayStats.best | number:'1.0-0')) : '—' }}
+            </strong>
+          </div>
+          <div class="dash-today-item">
+            <span>Worst</span>
+            <strong class="neg">
+              {{ todayStats.worst != null ? ('₹' + (todayStats.worst | number:'1.0-0')) : '—' }}
+            </strong>
+          </div>
+        </div>
+        @if (todayStats.tradeCount === 0) {
+          <p class="dash-hint">No trades closed today yet.</p>
+        }
+      </section>
+
+      <!-- Recent trades -->
+      <section class="dash-card" aria-labelledby="trades-title">
+        <h2 class="dash-card__title" id="trades-title">Recent trades</h2>
         @if (recentTrades.length) {
           <ul class="dash-trade-list">
             @for (t of recentTrades; track t.id) {
@@ -90,7 +183,9 @@
                 </div>
                 <div class="dash-trade-side">
                   @if (t.pnl != null) {
-                    <span [class.pos]="t.pnl > 0" [class.neg]="t.pnl < 0">₹{{ t.pnl | number: '1.2-2' }}</span>
+                    <span [class.pos]="t.pnl > 0" [class.neg]="t.pnl < 0">
+                      ₹{{ t.pnl | number:'1.0-0' }}
+                    </span>
                   } @else {
                     <span class="muted">Open</span>
                   }
@@ -100,37 +195,19 @@
             }
           </ul>
         } @else {
-          <p class="dash-empty">No recent trades.</p>
-        }
-      </section>
-
-      <section class="dash-card" aria-labelledby="recent-activity-title">
-        <h2 id="recent-activity-title">Recent activity</h2>
-        @if (activityItems.length) {
-          <ul class="dash-activity-list">
-            @for (item of activityItems; track item.id) {
-              <li>
-                <span class="dash-activity-type">{{ item.label }}</span>
-                <span class="dash-activity-text">{{ item.text }}</span>
-                <time>{{ item.at | date: 'd MMM, HH:mm' }}</time>
-              </li>
-            }
-          </ul>
-        } @else {
-          <div class="dash-empty dash-empty--rich">
-            <p>No trades yet.</p>
-            <p>
-              Open the Market page or create a Manual Paper Trade to get started.
-            </p>
-            <div class="dash-empty-actions">
+          <div class="dash-empty">
+            <p>No recent trades yet.</p>
+            <div class="dash-empty__actions">
               <a routerLink="/market" class="dash-quick-btn dash-quick-btn--small">Open Market</a>
-              <a routerLink="/manual" class="dash-quick-btn dash-quick-btn--small">Manual Paper Trade</a>
+              <a routerLink="/manual" class="dash-quick-btn dash-quick-btn--small">Manual Trade</a>
             </div>
           </div>
         }
       </section>
+
     </div>
 
-    <p class="dash-meta">Updated {{ summary.updatedAt | date: 'medium' }}</p>
+    <p class="dash-meta">Updated {{ summary.updatedAt | date:'d MMM, HH:mm' }}</p>
   }
-</section>
+
+</div>

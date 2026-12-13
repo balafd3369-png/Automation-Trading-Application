@@ -75,9 +75,9 @@ else
 fi
 
 section "Deployment scripts"
-for f in deploy-release.ps1 upload-release.ps1 deploy-on-droplet.sh backup-sqlite.sh rollback.sh \
+for f in deploy-release.ps1 upload-release.ps1 preflight.ps1 deploy-on-droplet.sh backup-sqlite.sh rollback.sh \
   verify-infrastructure.sh provision-persistent-volume.sh env.template \
-  nginx-tradewithbeast.conf tradewithbeast-api.service; do
+  nginx-tradewithbeast.conf nginx-http-snippet-rate-limit.conf tradewithbeast-api.service; do
   if [[ -f "${SCRIPT_DIR}/${f}" ]]; then
     pass "Found ${f}"
   else
@@ -198,6 +198,18 @@ if [[ "${WEB_FILES}" -gt 10 ]]; then
   pass "Frontend bundle file count: ${WEB_FILES}"
 else
   warn "Few frontend files (${WEB_FILES}); build may be incomplete"
+fi
+
+section "Production hardening (repo)"
+PROGRAM_CS="${REPO_ROOT}/backend/Program.cs"
+if [[ -f "${PROGRAM_CS}" ]]; then
+  if grep -q 'AddTradeWithBeastRateLimiting' "${PROGRAM_CS}" && grep -q 'UseRateLimiter' "${PROGRAM_CS}"; then
+    pass "ASP.NET rate limiting registered in Program.cs"
+  else
+    fail "Program.cs must register rate limiting before production upload"
+  fi
+else
+  fail "Missing ${PROGRAM_CS}"
 fi
 
 section "Production configuration (repo)"

@@ -10,4 +10,6 @@ public sealed record ChartLiveUpdate(
     decimal S,
     decimal S1,
     decimal S2,
-    DateTimeOffset ServerTime);
+    DateTimeOffset ServerTime,
+    ChartSource ChartSource = ChartSource.MStock,
+    bool FormingPatchOnly = false);

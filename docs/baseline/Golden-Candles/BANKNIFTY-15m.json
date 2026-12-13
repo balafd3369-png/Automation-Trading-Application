@@ -1,0 +1,19 @@
+{
+    "body":  {
+                 "name":  "BANKNIFTY",
+                 "candles":  [
+
+                             ],
+                 "last":  64635.2,
+                 "b2":  0,
+                 "b1":  0,
+                 "s":  0,
+                 "s1":  0,
+                 "s2":  0,
+                 "chartSource":  "Dhan"
+             },
+    "interval":  "15minute",
+    "latencyMs":  16,
+    "symbol":  "BANKNIFTY",
+    "capturedAt":  "2026-11-21T22:24:09.1034790Z"
+}

@@ -14,21 +14,56 @@ public sealed class PaperAgentController : ControllerBase
     private readonly TradeHistoryStore _history;
     private readonly MockMarketService _market;
     private readonly ZoneBoardBrokerOptionPremiumService _optionPremiums;
+    private readonly PaperStrategySwitchStore _switches;
+    private readonly TradingSafetyStore _audit;
+    private readonly ICurrentUserAccessor _user;
 
     public PaperAgentController(
         PaperTradingAgent agent,
         TradeHistoryStore history,
         MockMarketService market,
-        ZoneBoardBrokerOptionPremiumService optionPremiums)
+        ZoneBoardBrokerOptionPremiumService optionPremiums,
+        PaperStrategySwitchStore switches,
+        TradingSafetyStore audit,
+        ICurrentUserAccessor user)
     {
         _agent = agent;
         _history = history;
         _market = market;
         _optionPremiums = optionPremiums;
+        _switches = switches;
+        _audit = audit;
+        _user = user;
     }
 
     [HttpGet]
     public IActionResult Get() => Ok(_agent.Snapshot());
+
+    [HttpGet("strategy-switches")]
+    public IActionResult StrategySwitches() => Ok(_switches.List());
+
+    [HttpPost("strategy-switches")]
+    [AdminAuthorize]
+    public IActionResult SetStrategySwitch([FromBody] PaperStrategySwitchRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.StrategyCode))
+        {
+            return BadRequest(new { message = "Strategy code is required." });
+        }
+
+        var actor = _user.UserId ?? "admin";
+        var updated = _agent.SetStrategySwitch(request.StrategyCode.Trim(), request.Enabled, actor);
+        if (updated is null)
+        {
+            return NotFound(new { message = $"Unknown paper strategy '{request.StrategyCode}'." });
+        }
+
+        _audit.AppendGateAudit(
+            request.Enabled ? "PAPER_STRATEGY_ON" : "PAPER_STRATEGY_OFF",
+            updated.StrategyCode,
+            actor);
+        return Ok(updated);
+    }
 
     [HttpPost("command")]
     [AdminAuthorize]
@@ -156,7 +191,7 @@ public sealed class PaperAgentController : ControllerBase
         }
 
         var candles = chart.Candles;
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var sessionDays = candles
             .Select(c => TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(c.Time), ist).Date)
             .Distinct()

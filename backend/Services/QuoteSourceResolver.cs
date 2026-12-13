@@ -12,17 +12,44 @@ public readonly record struct QuoteDisplay(
 /// <summary>Maps internal symbol state to display price + quality indicator.</summary>
 public static class QuoteSourceResolver
 {
-    private static readonly TimeZoneInfo Ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static readonly TimeZoneInfo Ist = IndiaStandardTime.Zone;
 
     public static QuoteDisplay Resolve(
         LiveSymbolState symbol,
         bool brokerHasSession,
         decimal? indexSessionClose = null,
-        DateTimeOffset? indexQuoteTimestamp = null)
+        DateTimeOffset? indexQuoteTimestamp = null,
+        bool dhanReferenceLtp = false)
     {
         var fields = symbol.ToFields();
         var placeholder = BoardQuoteVerification.IsCatalogPlaceholderPrice(fields);
         var anchor = BoardQuoteVerification.PriceAnchor(fields);
+        var sessionLive = NseCashSession.IsLiveIntradayWindowNow();
+
+        if (dhanReferenceLtp && symbol.Last > 0 && !placeholder)
+        {
+            var quality = sessionLive
+                ? QuoteSourceQuality.VerifiedLive
+                : symbol.HistoryLoaded
+                    ? QuoteSourceQuality.VerifiedClose
+                    : QuoteSourceQuality.FallbackClose;
+            var displayLast = NiftyZoneFormula.RoundLine(symbol.Last);
+            if (!sessionLive)
+            {
+                var close = ResolveCloseFallback(symbol, fields);
+                if (close > 0
+                    && (displayLast <= 101m || Math.Abs(displayLast - close) / close >= 0.12m))
+                {
+                    displayLast = NiftyZoneFormula.RoundLine(close);
+                }
+            }
+
+            return Pack(
+                symbol,
+                displayLast,
+                quality,
+                symbol.DataTimestamp ?? DateTimeOffset.UtcNow);
+        }
 
         if (!brokerHasSession)
         {
@@ -47,7 +74,6 @@ public static class QuoteSourceResolver
                 LastSessionCloseInstant(symbol));
         }
 
-        var sessionLive = NseCashSession.IsLiveIntradayWindowNow();
         var anchorLast = symbol.PreviousClose > 0 ? symbol.PreviousClose : symbol.Last;
         var liveDecision = BrokerQuoteGate.EvaluateLastPrice(
             symbol.Name,
@@ -95,16 +121,18 @@ public static class QuoteSourceResolver
 
         if (placeholder)
         {
+            if (brokerHasSession)
+            {
+                return Pack(symbol, 0, QuoteSourceQuality.Placeholder);
+            }
+
             var close = ResolveCloseFallback(symbol, fields);
             if (close > 0)
             {
-                var quality = symbol.HistoryLoaded
-                    ? QuoteSourceQuality.VerifiedClose
-                    : QuoteSourceQuality.FallbackClose;
                 return Pack(
                     symbol,
                     NiftyZoneFormula.RoundLine(close),
-                    quality,
+                    QuoteSourceQuality.SeedData,
                     LastSessionCloseInstant(symbol));
             }
 

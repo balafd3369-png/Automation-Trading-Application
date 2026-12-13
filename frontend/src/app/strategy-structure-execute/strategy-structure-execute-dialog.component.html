@@ -1,0 +1,67 @@
+@if (ctx) {
+  <div class="structure-exec-backdrop" (click)="close()" role="presentation"></div>
+  <div
+    class="structure-exec-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="structure-exec-title"
+    (click)="$event.stopPropagation()"
+  >
+    <header class="structure-exec-header">
+      <h2 id="structure-exec-title">Execute full structure (paper)</h2>
+      <button type="button" class="structure-exec-close" aria-label="Close" (click)="close()">×</button>
+    </header>
+
+    @if (ctx.step === 'preview' || ctx.step === 'executing') {
+      <div class="structure-exec-body">
+        <p class="structure-exec-intro">
+          This uses the <strong>paper agent</strong> path (same as Strategies → Execute paper trade). All legs open
+          atomically — not the single-leg manual ticket.
+        </p>
+        <app-strategy-recommendation-preview
+          [strategyName]="ctx.contract.strategyName"
+          [headline]="ctx.rec.headline"
+          [structureSummary]="ctx.contract.structureSummary"
+          [legs]="ctx.contract.legs"
+          [multiLeg]="ctx.contract.multiLeg"
+          [primaryLegIndex]="ctx.contract.primaryLegIndex"
+        />
+        @if (ctx.contract.legs.length) {
+          <div class="structure-exec-capital" role="status">
+            <span>Est. net debit</span>
+            <strong>₹{{ capital().netDebit | number: '1.2-2' }}</strong>
+            <span class="structure-exec-capital-meta">
+              Gross leg notionals ₹{{ capital().grossNotional | number: '1.2-2' }} ·
+              {{ ctx.contract.legs.length }} legs
+            </span>
+          </div>
+        }
+      </div>
+      <footer class="structure-exec-footer">
+        <button type="button" class="structure-exec-secondary" [disabled]="ctx.busy" (click)="close()">Cancel</button>
+        <button type="button" class="structure-exec-primary" [disabled]="ctx.busy" (click)="confirm()">
+          {{ ctx.busy ? 'Submitting…' : 'Confirm execute (paper)' }}
+        </button>
+      </footer>
+    }
+
+    @if (ctx.step === 'result') {
+      <div class="structure-exec-body structure-exec-result">
+        @if (ctx.error) {
+          <p class="structure-exec-error">{{ ctx.error }}</p>
+        } @else if (ctx.result) {
+          <dl class="structure-exec-result-dl">
+            <div><dt>Trade ID</dt><dd>{{ ctx.result.tradeId ?? '—' }}</dd></div>
+            <div><dt>Strategy ID</dt><dd>{{ ctx.result.strategyId }}</dd></div>
+            <div><dt>Leg count</dt><dd>{{ ctx.result.legCount }}</dd></div>
+            <div><dt>Status</dt><dd>{{ ctx.result.status }}</dd></div>
+          </dl>
+          <p class="structure-exec-detail">{{ ctx.result.detail }}</p>
+        }
+      </div>
+      <footer class="structure-exec-footer">
+        <button type="button" class="structure-exec-primary" (click)="close()">Done</button>
+      </footer>
+    }
+  </div>
+}

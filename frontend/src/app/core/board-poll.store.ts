@@ -1,8 +1,10 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   Observable,
   Subject,
+  TimeoutError,
   catchError,
   exhaustMap,
   interval,
@@ -18,7 +20,7 @@ import { BoardService } from './board.service';
 
 export type BoardPollEvent =
   | { kind: 'data'; data: BoardResponse }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string; authRequired?: boolean };
 
 const BOARD_ERROR_MESSAGE = environment.production
   ? 'Market board is slow or unavailable. Wait a moment and refresh, or sign out and back in if it continues.'
@@ -39,7 +41,7 @@ export class BoardPollStore {
         exhaustMap(() =>
           this.board.fetchBoard().pipe(
             map((data) => ({ kind: 'data' as const, data })),
-            catchError(() => of({ kind: 'error' as const, message: BOARD_ERROR_MESSAGE })),
+            catchError((err: unknown) => of(boardPollErrorFrom(err))),
           ),
         ),
       ),
@@ -60,4 +62,31 @@ export class BoardPollStore {
   retry(): void {
     this.reload$.next();
   }
+}
+
+function boardPollErrorFrom(err: unknown): BoardPollEvent {
+  if (err instanceof HttpErrorResponse) {
+    if (err.status === 401 || err.status === 403) {
+      return {
+        kind: 'error',
+        authRequired: true,
+        message:
+          'Your session is missing or expired. Sign in again to load the market board.',
+      };
+    }
+    if (err.status === 0) {
+      return {
+        kind: 'error',
+        message: 'Cannot reach the server. Check your connection, then tap Retry.',
+      };
+    }
+  }
+  if (err instanceof TimeoutError) {
+    return {
+      kind: 'error',
+      message:
+        'Market board timed out (server busy). Wait a few seconds and tap Retry — the chart may still be loading.',
+    };
+  }
+  return { kind: 'error', message: BOARD_ERROR_MESSAGE };
 }

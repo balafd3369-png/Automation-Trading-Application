@@ -67,7 +67,7 @@ public static class GapFailedRallyPattern
         out GapFailedRallySignal? signal)
     {
         signal = null;
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var tIst = TimeZoneInfo.ConvertTime(nowIst, ist).TimeOfDay;
         if (tIst < EntryWindowStart.ToTimeSpan() || tIst > EntryWindowEnd.ToTimeSpan())
         {

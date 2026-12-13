@@ -37,6 +37,17 @@
 
     @if (step === 'form') {
       <div class="trade-ticket-body">
+        @if (ctx.strategyPreview) {
+          <app-strategy-recommendation-preview
+            [strategyName]="ctx.strategyPreview.strategyName"
+            [headline]="ctx.strategyPreview.headline ?? ''"
+            [structureSummary]="ctx.strategyPreview.structureSummary"
+            [legs]="ctx.strategyPreview.legs"
+            [multiLeg]="ctx.strategyPreview.multiLeg"
+            [primaryLegIndex]="ctx.strategyPreview.primaryLegIndex"
+            [showTicketNote]="true"
+          />
+        }
         @if (transactionType === 'SELL' && matchedPosition) {
           <section class="trade-ticket-panel trade-ticket-position">
             <h3>Open position</h3>
@@ -131,6 +142,17 @@
     } @else {
       <div class="trade-ticket-body trade-ticket-preview">
         <h3>Order preview</h3>
+        @if (ctx.strategyPreview) {
+          <app-strategy-recommendation-preview
+            [strategyName]="ctx.strategyPreview.strategyName"
+            [headline]="ctx.strategyPreview.headline ?? ''"
+            [structureSummary]="ctx.strategyPreview.structureSummary"
+            [legs]="ctx.strategyPreview.legs"
+            [multiLeg]="ctx.strategyPreview.multiLeg"
+            [primaryLegIndex]="ctx.strategyPreview.primaryLegIndex"
+            [showTicketNote]="true"
+          />
+        }
         <dl class="trade-ticket-preview-dl">
           <div><dt>Side</dt><dd>{{ transactionType }}</dd></div>
           <div><dt>Instrument</dt><dd>{{ ctx.displayName }}</dd></div>

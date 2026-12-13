@@ -7,7 +7,7 @@ public sealed class TrapFallFormationService
     private readonly MockMarketService _market;
     private readonly ZoneBoardSessionTracker _sessions;
     private static readonly TimeZoneInfo India =
-        TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        IndiaStandardTime.Zone;
 
     public TrapFallFormationService(MockMarketService market, ZoneBoardSessionTracker sessions)
     {

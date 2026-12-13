@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using TradeWithBeast.Configuration;
@@ -11,7 +11,7 @@ namespace TradeWithBeast.Services;
 /// </summary>
 public sealed class ZoneAnalyzerSignalStore
 {
-    private static readonly TimeZoneInfo Ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static readonly TimeZoneInfo Ist = IndiaStandardTime.Zone;
     private readonly object _gate = new();
     private readonly string _path;
     private readonly ILogger<ZoneAnalyzerSignalStore> _log;

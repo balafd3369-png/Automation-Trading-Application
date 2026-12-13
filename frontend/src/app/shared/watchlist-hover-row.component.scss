@@ -19,10 +19,10 @@
   border: 1px solid transparent;
   cursor: pointer;
   transition:
-    background 200ms ease,
-    border-color 200ms ease,
-    box-shadow 200ms ease,
-    grid-template-rows 220ms ease;
+    background 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    grid-template-rows 130ms ease;
 }
 
 :host(:hover) .watchlist-hover-row__shell,
@@ -89,10 +89,10 @@
   border: 0;
   box-shadow: none;
   transition:
-    opacity 180ms ease,
-    max-height 220ms ease,
-    padding 180ms ease,
-    visibility 0s linear 180ms;
+    opacity 100ms ease,
+    max-height 130ms ease,
+    padding 100ms ease,
+    visibility 0s linear 100ms;
 }
 
 :host(:hover) .watchlist-hover-row__actions,
@@ -103,9 +103,9 @@
   visibility: visible;
   pointer-events: auto;
   transition:
-    opacity 180ms ease,
-    max-height 220ms ease,
-    padding 180ms ease,
+    opacity 100ms ease,
+    max-height 130ms ease,
+    padding 100ms ease,
     visibility 0s;
 }
 
@@ -203,5 +203,69 @@
 
   .watchlist-act--chart .watchlist-act__chart-icon {
     display: none;
+  }
+}
+
+/* ---- Inline B/S overlay ---- */
+.watchlist-hover-row__quote {
+  position: relative;
+}
+
+.watchlist-inline-bs {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 80ms ease;
+  z-index: 2;
+}
+
+:host(:hover) .watchlist-inline-bs,
+:host(:focus-within) .watchlist-inline-bs {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.wib-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  line-height: 1;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+.wib-btn:hover {
+  transform: scale(1.12);
+}
+
+.wib-btn--buy {
+  background: color-mix(in srgb, var(--success, #22c55e) 15%, var(--sidebar, #151b24));
+  border-color: color-mix(in srgb, var(--success, #22c55e) 60%, transparent);
+  color: color-mix(in srgb, var(--success, #4ade80) 95%, var(--fg, #fff));
+}
+
+.wib-btn--sell {
+  background: color-mix(in srgb, var(--danger, #ef4444) 15%, var(--sidebar, #151b24));
+  border-color: color-mix(in srgb, var(--danger, #ef4444) 60%, transparent);
+  color: color-mix(in srgb, var(--danger, #f87171) 95%, var(--fg, #fff));
+}
+
+/* On touch / small screens: always show inline buttons */
+@media (hover: none), (max-width: 720px) {
+  .watchlist-inline-bs {
+    opacity: 1;
+    pointer-events: auto;
   }
 }

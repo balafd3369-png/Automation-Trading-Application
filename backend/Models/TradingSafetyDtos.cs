@@ -30,6 +30,13 @@ public sealed record EmergencyGateChangeRequest
     public string Confirmation { get; set; } = "";
 }
 
+public sealed record LiveTradingToggleRequest
+{
+    public bool Enabled { get; set; }
+}
+
+public sealed record LiveTradingToggleSnapshot(bool ServerAllowed, bool Enabled, string Message);
+
 public sealed record ManualOrderResolutionRequest
 {
     public string Resolution { get; set; } = "";

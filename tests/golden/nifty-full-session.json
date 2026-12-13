@@ -1,0 +1,11 @@
+{
+  "description": "Minimal NIFTY 5m session excerpt — golden reference for bar shape (not full 75 bars)",
+  "symbol": "NIFTY",
+  "interval": "5minute",
+  "sessionDate": "2026-11-20",
+  "bars": [
+    { "timeUnix": 1763607900, "open": 25800.0, "high": 25820.0, "low": 25795.0, "close": 25810.0 },
+    { "timeUnix": 1763608200, "open": 25810.0, "high": 25825.0, "low": 25805.0, "close": 25818.0 },
+    { "timeUnix": 1763608500, "open": 25818.0, "high": 25830.0, "low": 25812.0, "close": 25822.5 }
+  ]
+}

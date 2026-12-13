@@ -35,7 +35,7 @@ public sealed class ZoneBoardPatternTests
 
     private static List<ChartBar> BuildB1BreakLongWinBars(string symbol)
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         var session0 = new DateTimeOffset(2026, 9, 21, 9, 15, 0, ist.GetUtcOffset(new DateTime(2026, 9, 21)));
         var session1 = session0.AddDays(1);
         var session2 = session0.AddDays(2);

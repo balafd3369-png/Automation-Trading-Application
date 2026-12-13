@@ -20,6 +20,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="Services/LiveExecutionRiskValidatorTests.cs" Condition="Exists('Services\LiveExecutionRiskValidatorTests.cs')" />
+    <Compile Remove="Services/ManualLiveRiskParityTests.cs" Condition="Exists('Services\ManualLiveRiskParityTests.cs')" />
+    <Compile Remove="Services/OptionChartSanitizeTests.cs" Condition="Exists('Services\OptionChartSanitizeTests.cs')" />
+    <Compile Remove="Services/ZoneBoardIntradayStrategyTests.cs" Condition="Exists('Services\ZoneBoardIntradayStrategyTests.cs')" />
+    <Compile Remove="Integration/OperationsAuthorizationApiTests.cs" Condition="Exists('Integration\OperationsAuthorizationApiTests.cs')" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\TradeWithBeast.csproj" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,6 @@
+FAILED_AT=2026-11-23
+SYMBOL=ICICIPRULI
+INTERVAL=minute
+FromSymbol=IDFCFIRSTB
+COMMAND=.\scripts\backfill-phase1c-equities.ps1 -SkipPilot -FromSymbol IDFCFIRSTB -ExcludeSymbols ICICIPRULI
+REASON=ICICIPRULI has no m.Stock token — excluded; continue from IDFCFIRSTB

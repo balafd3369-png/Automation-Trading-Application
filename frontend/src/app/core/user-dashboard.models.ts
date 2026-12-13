@@ -44,6 +44,25 @@ export interface AdminTopUserRow {
   tradeCount: number;
 }
 
+export interface AdminUserActivityRow {
+  userId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  lastLoginAt: string | null;
+  lastActivityAt: string | null;
+  recentTradeCount: number;
+  recentNetPnL: number;
+}
+
+export interface AdminLoginHistoryEntry {
+  id: string;
+  userId: string;
+  email: string;
+  at: string;
+  ipAddress: string | null;
+}
+
 export interface OpenVsZonesRow {
   name: string;
   isIndex: boolean;

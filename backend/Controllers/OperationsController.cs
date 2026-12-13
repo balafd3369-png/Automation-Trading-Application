@@ -68,6 +68,13 @@ public sealed class OperationsController : ControllerBase
         return Ok(new { status = "read" });
     }
 
+    [HttpPost("notifications/read-all")]
+    public IActionResult MarkAllRead()
+    {
+        _ops.MarkAllNotificationsRead();
+        return Ok(new { status = "all-read" });
+    }
+
     [HttpPost("emergency")]
     public async Task<IActionResult> Emergency(
         [FromBody] OperationsEmergencyRequest request,

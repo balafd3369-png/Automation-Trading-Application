@@ -1,0 +1,84 @@
+{
+    "scenario":  "NIFTY-only",
+    "cold_ms":  35177,
+    "cold_source":  null,
+    "cold_bytes":  41924,
+    "warm_p50":  38,
+    "warm_p95":  47,
+    "warm_p99":  59,
+    "warm_max":  59,
+    "redis_key":  "chart:NIFTY:5minute:full exists=0",
+    "timescale_probe":  "Timing is on.\r\n count \r\n-------\r\n  1782\r\n(1 row)\r\n\r\nTime: 49.336 ms",
+    "redis_hits_delta":  0,
+    "redis_miss_delta":  0
+}
+{
+    "scenario":  "BANKNIFTY-only",
+    "cold_ms":  35121,
+    "cold_source":  null,
+    "cold_bytes":  101,
+    "warm_p50":  17,
+    "warm_p95":  23,
+    "warm_p99":  27,
+    "warm_max":  27,
+    "redis_key":  "chart:BANKNIFTY:5minute:full exists=0",
+    "timescale_probe":  "Timing is on.\r\n count \r\n-------\r\n  1782\r\n(1 row)\r\n\r\nTime: 30.768 ms",
+    "redis_hits_delta":  0,
+    "redis_miss_delta":  0
+}
+{
+    "scenario":  "FINNIFTY-only",
+    "cold_ms":  35113,
+    "cold_source":  null,
+    "cold_bytes":  100,
+    "warm_p50":  18,
+    "warm_p95":  24,
+    "warm_p99":  28,
+    "warm_max":  28,
+    "redis_key":  "chart:FINNIFTY:5minute:full exists=0",
+    "timescale_probe":  "Timing is on.\r\n count \r\n-------\r\n  1782\r\n(1 row)\r\n\r\nTime: 17.147 ms",
+    "redis_hits_delta":  0,
+    "redis_miss_delta":  0
+}
+{
+    "scenario":  "NIFTY-only",
+    "cold_ms":  35251,
+    "cold_source":  null,
+    "cold_bytes":  41924,
+    "warm_p50":  54,
+    "warm_p95":  63,
+    "warm_p99":  77,
+    "warm_max":  77,
+    "redis_key":  "chart:NIFTY:5minute:full exists=0",
+    "timescale_probe":  "Timing is on.\r\n count \r\n-------\r\n  1782\r\n(1 row)\r\n\r\nTime: 8.830 ms",
+    "redis_hits_delta":  0,
+    "redis_miss_delta":  0
+}
+{
+    "scenario":  "BANKNIFTY-only",
+    "cold_ms":  35099,
+    "cold_source":  null,
+    "cold_bytes":  177,
+    "warm_p50":  17,
+    "warm_p95":  22,
+    "warm_p99":  25,
+    "warm_max":  25,
+    "redis_key":  "chart:BANKNIFTY:5minute:full exists=0",
+    "timescale_probe":  "Timing is on.\r\n count \r\n-------\r\n  1782\r\n(1 row)\r\n\r\nTime: 16.760 ms",
+    "redis_hits_delta":  0,
+    "redis_miss_delta":  0
+}
+{
+    "scenario":  "FINNIFTY-only",
+    "cold_ms":  5639,
+    "cold_source":  null,
+    "cold_bytes":  32706,
+    "warm_p50":  35,
+    "warm_p95":  43,
+    "warm_p99":  48,
+    "warm_max":  48,
+    "redis_key":  "chart:FINNIFTY:5minute:full exists=0",
+    "timescale_probe":  "Timing is on.\r\n count \r\n-------\r\n  1782\r\n(1 row)\r\n\r\nTime: 19.961 ms",
+    "redis_hits_delta":  0,
+    "redis_miss_delta":  0
+}

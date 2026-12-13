@@ -5,7 +5,16 @@ namespace TradeWithBeast.Models;
 public sealed class LiveExecutionOptions
 {
     public const string Section = "LiveTrading";
-    public bool Enabled { get; set; }
+    private volatile bool _enabled;
+
+    /// <summary>
+    /// Runtime switch read by every live order path. Bound from config, then reset to false at startup
+    /// (see <see cref="ServerAllowed"/>); only the admin dashboard toggle turns it on.
+    /// </summary>
+    public bool Enabled { get => _enabled; set => _enabled = value; }
+
+    /// <summary>Server-level permission (config LiveTrading:Enabled). The dashboard cannot enable live trading without it.</summary>
+    public bool ServerAllowed { get; set; }
     public int ArmMinutes { get; set; } = 30;
     public int OrderTimeoutSeconds { get; set; } = 12;
     public int ReconcileSeconds { get; set; } = 3;

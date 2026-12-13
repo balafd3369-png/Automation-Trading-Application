@@ -3,6 +3,7 @@ using TradeWithBeast.Broker;
 using TradeWithBeast.Configuration;
 using TradeWithBeast.Models;
 using TradeWithBeast.Services;
+using TradeWithBeast.Tests.Broker;
 
 namespace TradeWithBeast.Tests.Services;
 
@@ -163,7 +164,7 @@ public sealed class SystemHealthPhase2Tests
             options.ClampIntervals();
             var marketClient = new HealthTestMarketClient(slowQuote);
             var orderClient = new HealthTestOrderClient();
-            var brokers = new BrokerConnectionManager(marketClient, orderClient);
+            var brokers = BrokerConnectionTestKit.Connect(marketClient, orderClient);
             var board = new HealthTestBoardSource(staleBoard);
             var signalR = new SignalRServerHealthTracker();
             var chartStreams = new ChartLiveStreamService(null!, signalR, NullLogger<ChartLiveStreamService>.Instance);

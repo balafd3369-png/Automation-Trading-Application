@@ -1,6 +1,7 @@
 import { ChartBar } from './board.models';
 import {
   drawingStorageKey,
+  chartSeriesHasInvalidIntradayBars,
   chartCandlesTailOnlyChange,
   firstChangedCandle,
   istDateTime,
@@ -17,7 +18,12 @@ import {
   parseDrawings,
   relativeStrengthIndex,
   saveChartIndicatorPrefs,
+  sanitizeChartCandles,
   sessionStartBars,
+  chartBarSpacingForLogicalSpan,
+  chartPlotWidthFromHost,
+  mapIntradayCandlesToLightweightTimes,
+  dropChartScaleOutliers,
 } from './chart-ui.util';
 
 function bars(values: number[], start = Date.UTC(2026, 8, 15, 3, 45) / 1000): ChartBar[] {
@@ -113,6 +119,29 @@ describe('chart UI utilities', () => {
     expect(clamped.close).toBe(22517);
   });
 
+  it('scales bar spacing to fill plot width for a logical span', () => {
+    const plot = chartPlotWidthFromHost(1200);
+    expect(chartBarSpacingForLogicalSpan(plot, 200)).toBeGreaterThan(6);
+    expect(chartBarSpacingForLogicalSpan(plot, 200)).toBeLessThanOrEqual(28);
+    expect(chartBarSpacingForLogicalSpan(plot, 200) * 200).toBeGreaterThanOrEqual(plot * 0.95);
+  });
+
+  it('compresses overnight gaps for lightweight-charts times', () => {
+    const step = 300;
+    const day1: ChartBar[] = [
+      { time: 1_000, open: 1, high: 2, low: 1, close: 2 },
+      { time: 1_000 + step, open: 2, high: 3, low: 2, close: 3 },
+    ];
+    const day2Start = 1_000 + 86_400;
+    const day2: ChartBar[] = [
+      { time: day2Start, open: 3, high: 4, low: 3, close: 4 },
+      { time: day2Start + step, open: 4, high: 5, low: 4, close: 5 },
+    ];
+    const { candles, timeMap } = mapIntradayCandlesToLightweightTimes([...day1, ...day2], '5minute');
+    expect(candles[2].time - candles[1].time).toBe(step);
+    expect(timeMap.lwToUnix.get(candles[2].time)).toBe(day2Start);
+  });
+
   it('returns one session marker per IST trading date', () => {
     const first = bars([1, 2]);
     const secondDay = bars([3], first[0].time + 86400);
@@ -127,6 +156,78 @@ describe('chart UI utilities', () => {
     const stockBars = bars([865, 870], 1_700_000_000);
     const merged = mergeChartCandlesStable(indexBars, stockBars);
     expect(merged).toEqual(stockBars);
+  });
+
+  it('dhanFaithful path keeps broker wicks without client clamp', () => {
+    const time = Math.floor(Date.parse('2026-10-23T15:10:00+05:30') / 1000);
+    const bar = { time, open: 22480, high: 22904, low: 22476, close: 22517 };
+    const cleaned = sanitizeChartCandles([bar], '5minute', { dhanFaithful: true });
+    expect(cleaned[0].high).toBe(22904);
+    expect(cleaned[0].close).toBe(22517);
+  });
+
+  it('dhanFaithful path runs with a single bar (no count gate)', () => {
+    const time = Math.floor(Date.parse('2023-11-15T10:00:00+05:30') / 1000);
+    const bar = { time, open: 1, high: 2, low: 1, close: 1.5 };
+    expect(sanitizeChartCandles([bar], 'minute', { dhanFaithful: true }).length).toBe(1);
+  });
+
+  it('platformFaithful drops weekend bars from Timescale history', () => {
+    const sun = Math.floor(Date.parse('2026-11-08T10:00:00+05:30') / 1000);
+    const mon = Math.floor(Date.parse('2026-11-09T10:00:00+05:30') / 1000);
+    const bars: ChartBar[] = [
+      { time: sun, open: 25_500, high: 25_510, low: 25_490, close: 25_505 },
+      { time: mon, open: 25_600, high: 25_610, low: 25_590, close: 25_605 },
+    ];
+    const cleaned = sanitizeChartCandles(bars, '5minute', { platformFaithful: true });
+    expect(cleaned.length).toBe(1);
+    expect(cleaned[0].time).toBe(mon);
+  });
+
+  it('platformFaithful keeps bars after lastTradedSessionDateKey (demo / closed market)', () => {
+    const sessionStart = Math.floor(Date.parse('2026-11-22T09:15:00+05:30') / 1000);
+    const bars: ChartBar[] = [];
+    for (let i = 0; i < 10; i++) {
+      const t = sessionStart + i * 300;
+      bars.push({ time: t, open: 25_800, high: 25_805, low: 25_795, close: 25_802 });
+    }
+    const cleaned = sanitizeChartCandles(bars, '5minute', { platformFaithful: true });
+    expect(cleaned.length).toBe(10);
+    expect(
+      chartSeriesHasInvalidIntradayBars(bars, '5minute', undefined, { platformFaithful: true }),
+    ).toBe(false);
+    expect(sanitizeChartCandles(bars, '5minute').length).toBe(0);
+  });
+
+  it('drops a single poisoned bar in the middle of index history', () => {
+    const sessionStart = Math.floor(Date.parse('2026-12-08T09:15:00+05:30') / 1000);
+    const ok = (close: number, i: number): ChartBar => ({
+      time: sessionStart + i * 300,
+      open: close,
+      high: close + 5,
+      low: close - 5,
+      close,
+    });
+    const series = [0, 1, 2, 3, 4, 5, 6].map((i) => ok(25_800 + i, i));
+    series[3] = { time: series[3].time, open: 2_580_000, high: 2_590_000, low: 2_570_000, close: 2_580_000 };
+    const cleaned = dropChartScaleOutliers(series);
+    expect(cleaned.length).toBe(series.length - 1);
+    expect(cleaned.every((b) => b.close < 30_000)).toBeTrue();
+  });
+
+  it('drops a tiny mispriced leading segment and keeps live index history', () => {
+    const junk = bars([100, 101, 102], 1_700_000_000);
+    const liveStart = junk[junk.length - 1].time + 6 * 3600;
+    const live = [82_400, 82_450, 82_480].map((close, index) => ({
+      time: liveStart + index * 300,
+      open: close,
+      high: close,
+      low: close,
+      close,
+    }));
+    const cleaned = sanitizeChartCandles([...junk, ...live], '5minute');
+    expect(cleaned[0].close).toBeGreaterThan(80_000);
+    expect(cleaned.length).toBe(live.length);
   });
 
   it('keeps multi-day history when a short today-only payload arrives', () => {
@@ -173,6 +274,7 @@ describe('chart UI utilities', () => {
     expect(boardDisplayLast(23400, 22517, true, true)).toBe(22517);
     expect(boardDisplayLast(22520, 22517, true, true)).toBe(22520);
     expect(boardDisplayLast(22786, 22517, true, false)).toBe(22517);
+    expect(boardDisplayLast(25800.6, 25460, true, false, 'FallbackClose')).toBe(25800.6);
   });
 
   it('round-trips valid drawing storage and rejects malformed data', () => {

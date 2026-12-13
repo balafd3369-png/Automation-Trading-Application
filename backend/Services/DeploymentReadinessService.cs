@@ -54,7 +54,7 @@ public sealed class DeploymentReadinessService
             : Fail("anonymous_user", "Anonymous user disabled", "AllowAnonymousLocalUser must be false in hosted mode.");
 
     private DeploymentReadinessCheck CheckLiveTrading() =>
-        !_live.Enabled
+        !(_live.ServerAllowed || _live.Enabled)
             ? Pass("live_trading", "Live trading disabled", "LiveTrading:Enabled=false")
             : Warning("live_trading", "Live trading disabled", "LiveTrading:Enabled=true — disable for Phase 1 friend testing.");
 

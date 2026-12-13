@@ -7,7 +7,7 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
 {
     public const string ArmAcknowledgement = "I UNDERSTAND LIVE ORDERS USE REAL MONEY";
     public const string ZoneAutoLiveAcknowledgement = "GO LIVE ZONE CSV ON REAL MONEY";
-    private static readonly TimeZoneInfo Ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+    private static readonly TimeZoneInfo Ist = IndiaStandardTime.Zone;
     private readonly object _gate = new();
     private readonly BrokerConnectionManager _brokers;
     private IBrokerOrderClient BrokerOrders => _brokers.Orders;
@@ -81,7 +81,7 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
         {
             if (!_options.Enabled)
             {
-                _reconciliation = "Live trading is disabled in backend configuration.";
+                _reconciliation = "Live trading is switched off. Turn it on from the dashboard first.";
                 return SnapshotUnsafe();
             }
             var session = CurrentSessionUnsafe();
@@ -115,7 +115,7 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
         {
             if (!_options.Enabled)
             {
-                _reconciliation = "Live trading is disabled in backend configuration.";
+                _reconciliation = "Live trading is switched off. Turn it on from the dashboard first.";
                 return SnapshotUnsafe();
             }
             var session = CurrentSessionUnsafe();
@@ -165,6 +165,95 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
         }
     }
 
+    /// <summary>
+    /// Dashboard master switch. Off blocks new live entries only; reconciliation, exits and EOD handling keep running.
+    /// </summary>
+    public (bool Success, string Message, LiveExecutionSnapshot Snapshot) SetLiveTradingEnabled(bool enabled)
+    {
+        lock (_gate)
+        {
+            if (enabled && !_options.ServerAllowed)
+            {
+                return (false, "Live trading is not allowed on this server. Set LiveTrading__Enabled=true and restart first.", SnapshotUnsafe());
+            }
+
+            if (enabled && !_options.TreatMarketAsOpen && IsAfterSessionCloseIst(DateTimeOffset.UtcNow))
+            {
+                return (false, "Market is closed for the day. Live trading can be switched on from 09:00 IST on the next trading day.", SnapshotUnsafe());
+            }
+
+            SetEnabledUnsafe(enabled, enabled ? "LIVE TRADING ENABLED from dashboard" : "LIVE TRADING DISABLED from dashboard");
+            return (true, enabled ? "Live trading enabled." : "Live trading disabled.", SnapshotUnsafe());
+        }
+    }
+
+    /// <summary>Switches live trading off, then exits every open strategy live trade at the broker.</summary>
+    public async Task<(int Exited, int Failed, LiveExecutionSnapshot Snapshot)> KillSwitchAsync(CancellationToken ct)
+    {
+        lock (_gate) SetEnabledUnsafe(false, "KILL SWITCH: live trading off, exiting open trades");
+
+        var exited = 0;
+        while (Interlocked.Exchange(ref _busy, 1) == 1)
+        {
+            await Task.Delay(100, ct);
+        }
+        try
+        {
+            if (_brokers.HasSession)
+            {
+                foreach (var trade in _history.ReadLiveTrades(true).Where(t => t.Status is "OPEN" or "OPEN_NRML" or "CONVERSION_FAILED" or "EXIT_FAILED"))
+                {
+                    await ExitTradeAsync(trade, "KILL SWITCH", ct);
+                    if (_history.ReadLiveTrades().FirstOrDefault(t => t.Id == trade.Id)?.Status == "CLOSED") exited++;
+                }
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _busy, 0);
+        }
+
+        await ReconcileAsync(ct);
+        var failed = _history.ReadLiveTrades(true).Count;
+        lock (_gate)
+        {
+            _reconciliation = failed == 0
+                ? $"KILL SWITCH complete: {exited} trade(s) exited, live trading off."
+                : $"KILL SWITCH: {exited} exited, {failed} need attention at the broker. Live trading off.";
+            return (exited, failed, SnapshotUnsafe());
+        }
+    }
+
+    private void SetEnabledUnsafe(bool enabled, string status)
+    {
+        _options.Enabled = enabled;
+        if (!enabled)
+        {
+            _armedUntil = null;
+            _zoneAutoLive = false;
+            _paper.SetAutoAdmitTrades(true);
+        }
+        _reconciliation = status;
+        _updatedAt = DateTimeOffset.UtcNow;
+    }
+
+    private void AutoDisableAfterSessionClose()
+    {
+        if (!_options.Enabled || _options.TreatMarketAsOpen || !IsAfterSessionCloseIst(DateTimeOffset.UtcNow)) return;
+        lock (_gate)
+        {
+            if (!_options.Enabled) return;
+            SetEnabledUnsafe(false, "LIVE TRADING auto-disabled after market close");
+        }
+        _log.LogWarning("Live trading switched off automatically after market close.");
+    }
+
+    public static bool IsAfterSessionCloseIst(DateTimeOffset utcNow)
+    {
+        var ist = TimeZoneInfo.ConvertTime(utcNow, Ist).TimeOfDay;
+        return ist >= new TimeSpan(15, 30, 0) || ist < new TimeSpan(9, 0, 0);
+    }
+
     public bool IsZoneAutoLiveActive()
     {
         lock (_gate) return IsZoneAutoLiveActiveUnsafe();
@@ -175,7 +264,8 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
         lock (_gate)
         {
             if (!IsZoneAutoLiveActiveUnsafe()) return false;
-            return ZoneBoardLiveScope.Qualifies(strategy, underlying);
+            return ZoneBoardLiveScope.Qualifies(strategy, underlying)
+                && ZoneStrategyRollout.AllowLiveAutoExecute(strategy, underlying);
         }
     }
 
@@ -215,7 +305,7 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
         PaperTradeProposal? proposal;
         lock (_gate)
         {
-            if (!_options.Enabled) return WithStatusUnsafe("Live execution is disabled by configuration.");
+            if (!_options.Enabled) return WithStatusUnsafe("Live trading is switched off. Turn it on from the dashboard first.");
             if (!CurrentSessionUnsafe().IsOpen) return WithStatusUnsafe(CurrentSessionUnsafe().Message);
             if (!_brokers.HasSession) return WithStatusUnsafe("Connect your broker before confirming a live trade.");
             if (!IsArmedUnsafe()) return WithStatusUnsafe("Live execution is not armed.");
@@ -385,12 +475,14 @@ public sealed class LiveExecutionCoordinator : IHostedService, IDisposable, IZon
         string? cycleError = null;
         try
         {
+            AutoDisableAfterSessionClose();
+
             if (_brokers.HasSession)
             {
                 await RefreshBrokerBookAsync(ct);
             }
 
-            if (!_options.Enabled) return;
+            if (!_options.Enabled && !_options.ServerAllowed) return;
             if (!_brokers.HasSession) return;
             IReadOnlyList<BrokerOrder> orders;
             lock (_gate) orders = _orders;

@@ -54,7 +54,12 @@ public sealed class EquitySymbolCatalog
             .OrderBy(row => row.Score)
             .ThenBy(row => row.Entry.Symbol, StringComparer.OrdinalIgnoreCase)
             .Take(limit)
-            .Select(row => new SymbolSearchHit(row.Entry.Symbol, row.Entry.Company, "NSE"))
+            .Select(row => new SymbolSearchHit(
+                row.Entry.Symbol,
+                row.Entry.Company,
+                TradeWithBeast.Services.MarketData.CommodityUniverse.IsCommodity(row.Entry.Symbol)
+                    ? TradeWithBeast.Services.MarketData.CommodityUniverse.Exchange
+                    : "NSE"))
             .ToArray();
     }
 
@@ -62,6 +67,12 @@ public sealed class EquitySymbolCatalog
     {
         EnsureLoaded();
         if (TradeWithBeast.Broker.IndexUniverse.IsIndex(symbol))
+        {
+            return true;
+        }
+
+        // MCX commodities are always "in catalog" (no NSE EQ entry needed)
+        if (TradeWithBeast.Services.MarketData.CommodityUniverse.IsCommodity(symbol))
         {
             return true;
         }

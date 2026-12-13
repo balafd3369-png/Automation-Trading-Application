@@ -15,6 +15,7 @@ public sealed class DeploymentStartupValidatorTests
         var identity = new SystemIdentityOptions { AdminPassword = "secure-password-123" };
         var live = new LiveExecutionOptions { Enabled = true };
         var broker = new MStockOptions();
+        var dhan = new DhanOptions();
         var database = new DatabaseOptions();
         var cors = new CorsOptions();
 
@@ -27,6 +28,7 @@ public sealed class DeploymentStartupValidatorTests
                 identity,
                 live,
                 broker,
+                dhan,
                 database,
                 cors,
                 infrastructure,
@@ -40,6 +42,7 @@ public sealed class DeploymentStartupValidatorTests
         var identity = new SystemIdentityOptions { AdminPassword = "secure-password-123" };
         var live = new LiveExecutionOptions { Enabled = false };
         var broker = new MStockOptions();
+        var dhan = new DhanOptions();
         var database = new DatabaseOptions();
         var cors = new CorsOptions();
 
@@ -51,6 +54,7 @@ public sealed class DeploymentStartupValidatorTests
             identity,
             live,
             broker,
+            dhan,
             database,
             cors,
             infrastructure,

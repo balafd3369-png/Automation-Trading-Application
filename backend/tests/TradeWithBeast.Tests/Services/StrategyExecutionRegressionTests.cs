@@ -35,8 +35,35 @@ public sealed class StrategyExecutionRegressionTests
     public void Zone_rollout_policy_version_unchanged()
     {
         var snap = ZoneStrategyRollout.BuildSnapshot();
-        Assert.Equal("2026-10-zone-90d-v1", snap.PolicyVersion);
+        Assert.Equal("2026-12-zone-paper-all-v2", snap.PolicyVersion);
         Assert.Equal(12, snap.Rows.Count);
+        Assert.All(snap.Rows, row => Assert.Equal(ZoneStrategyRollout.PhasePaperAuto, row.Phase));
+    }
+
+    [Theory]
+    [InlineData(ZoneBoardPattern.S2BounceLong, "NIFTY")]
+    [InlineData(ZoneBoardPattern.S2BounceLong, "BANKNIFTY")]
+    [InlineData(ZoneBoardPattern.S2BounceLong, "FINNIFTY")]
+    [InlineData(ZoneBoardPattern.S2BounceLong, "SENSEX")]
+    [InlineData(ZoneBoardPattern.S1BreakShort, "BANKNIFTY")]
+    [InlineData(ZoneBoardPattern.S1BreakShort, "FINNIFTY")]
+    public void Promoted_zone_setups_paper_auto_but_stay_off_live(string pattern, string index)
+    {
+        Assert.True(ZoneStrategyRollout.AllowPaperAutoExecute(pattern, index));
+        Assert.False(ZoneStrategyRollout.AllowLiveAutoExecute(pattern, index));
+    }
+
+    [Theory]
+    [InlineData(ZoneBoardPattern.B1BreakLong, "NIFTY")]
+    [InlineData(ZoneBoardPattern.B1BreakLong, "BANKNIFTY")]
+    [InlineData(ZoneBoardPattern.B1BreakLong, "FINNIFTY")]
+    [InlineData(ZoneBoardPattern.B1BreakLong, "SENSEX")]
+    [InlineData(ZoneBoardPattern.S1BreakShort, "NIFTY")]
+    [InlineData(ZoneBoardPattern.S1BreakShort, "SENSEX")]
+    public void Backtest_qualified_setups_keep_live_auto(string pattern, string index)
+    {
+        Assert.True(ZoneStrategyRollout.AllowPaperAutoExecute(pattern, index));
+        Assert.True(ZoneStrategyRollout.AllowLiveAutoExecute(pattern, index));
     }
 
     [Fact]

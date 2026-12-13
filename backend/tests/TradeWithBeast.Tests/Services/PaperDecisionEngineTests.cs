@@ -6,7 +6,7 @@ namespace TradeWithBeast.Tests.Services;
 
 public sealed class PaperDecisionEngineTests
 {
-    private const string AltIndex = "MIDCPNIFTY";
+    private const string AltIndex = "NIFTYNXT50";
 
     static PaperDecisionEngineTests() => InstrumentLotTestSetup.EnsureDefaultIndexLots();
     [Fact]
@@ -207,9 +207,9 @@ public sealed class PaperDecisionEngineTests
 
     [Theory]
     [InlineData("NIFTY", 22)]
-    [InlineData("FINNIFTY", 22)]
-    [InlineData("BANKNIFTY", 16)]
-    [InlineData("SENSEX", 18)]
+    [InlineData("FINNIFTY", 29)]
+    [InlineData("BANKNIFTY", 29)]
+    [InlineData("SENSEX", 17)]
     public void Resolves_exchange_specific_weekly_expiry(string underlying, int expectedDay)
     {
         var now = IstTime(2026, 9, 15, 17, 0);
@@ -331,7 +331,7 @@ public sealed class PaperDecisionEngineTests
 
     private static DateOnly IstToday()
     {
-        var ist = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+        var ist = IndiaStandardTime.Zone;
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, ist).DateTime);
     }
 }

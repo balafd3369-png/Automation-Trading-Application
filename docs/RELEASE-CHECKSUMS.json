@@ -1,6 +1,9 @@
 {
-  "releaseTag": "v1.0.0-restricted-prod-2026.11.16",
-  "builtAtUtc": "2026-11-16T15:52:30.8201113Z",
+  "releaseTag": "pending — cut after commit on dev/v2-multi-broker (post rate-limit + DO script hardening)",
+  "priorTag": "v1.0.0-restricted-prod-2026.11.16",
+  "builtAtUtc": "2026-11-16T16:38:50.2145641Z",
+  "gitCommit": "754df6022de99162648da25b8f877d2f43c405b9",
+  "note": "Manifest commit may advance after you commit; rebuild with deploy-release.ps1 and refresh checksums before upload.",
   "backend": "net10.0 Release",
   "liveTradingEnabled": false,
   "sqlitePackages": {
@@ -9,8 +12,8 @@
     "Microsoft_Data_Sqlite": "10.0.0"
   },
   "checksumsSha256": {
-    "TradeWithBeastDll": "f1034e2fbe8464ed7d88b14fb8c0ad5ceb7fbcf7dde6fb43b739aadb1eb5dc21",
+    "TradeWithBeastDll": "668353c3d26636194c353706de31b1fea18fb7278b98b324fadb73f930ad2635",
     "webIndexHtml": "9c0493eca9564f024c865eee60f146051061d014fe27816e4f247265af7e0792"
   },
-  "verify": "Run deploy/digitalocean/deploy-release.ps1 at this tag and compare checksums; artifacts are gitignored."
+  "verify": "Run deploy/digitalocean/deploy-release.ps1 then preflight.ps1; compare checksums to build-manifest.json"
 }

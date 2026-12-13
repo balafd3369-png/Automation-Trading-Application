@@ -17,6 +17,10 @@ describe('app-theme', () => {
     localStorage.clear();
   });
 
+  it('loads Arctic Light when no theme is saved', () => {
+    expect(loadThemeSelection()).toEqual({ presetId: 'white' });
+  });
+
   it('resolves TradingView dark preset', () => {
     const palette = resolveThemePalette({ presetId: 'default' });
     expect(palette.bg).toBe('#131722');

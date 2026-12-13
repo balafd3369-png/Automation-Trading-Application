@@ -19,6 +19,9 @@ backend/.env
 backend/.env.local
 backend/.env.production
 secrets.json
+# P0-SEC-003: local secret overrides (never commit)
+backend/appsettings.*.local.json
+**/appsettings.Secrets.json
 backend/.vs/
 backend/_buildcheck/
 backend/_qty-test-out/
@@ -26,6 +29,7 @@ backend/build-out/
 backend/render-publish-check/
 backend/publish/
 deploy/digitalocean/artifacts/
+local-wip/
 *.sqlite
 *.sqlite-journal
 **/_test-out/
