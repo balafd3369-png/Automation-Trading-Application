@@ -77,14 +77,14 @@ public sealed class TimescaleCandleStore : ICandleStore
         await using var conn = new NpgsqlConnection(ConnectionString);
         try
         {
-            _log.LogInformation(
+            _log.LogDebug(
                 "Timescale upsert OpenAsync starting {Symbol} {Interval} rows={Count} source={Source}",
                 first.Symbol,
                 first.Interval,
                 rows.Count,
                 first.Source);
             await conn.OpenAsync(cancellationToken);
-            _log.LogInformation(
+            _log.LogDebug(
                 "Timescale upsert OpenAsync completed in {Ms}ms {Symbol} {Interval}",
                 sw.ElapsedMilliseconds,
                 first.Symbol,
@@ -158,18 +158,22 @@ public sealed class TimescaleCandleStore : ICandleStore
             INSERT INTO candles (symbol, interval, bar_time, open, high, low, close, volume, source)
             VALUES (@symbol, @interval, @bar_time, @open, @high, @low, @close, @volume, @source)
             ON CONFLICT (symbol, interval, bar_time) DO UPDATE SET
-                open = CASE WHEN candles.source = 'mstock-worker' THEN candles.open ELSE EXCLUDED.open END,
-                high = CASE WHEN candles.source = 'mstock-worker' THEN candles.high ELSE EXCLUDED.high END,
-                low = CASE WHEN candles.source = 'mstock-worker' THEN candles.low ELSE EXCLUDED.low END,
-                close = CASE WHEN candles.source = 'mstock-worker' THEN candles.close ELSE EXCLUDED.close END,
-                volume = CASE WHEN candles.source = 'mstock-worker' THEN candles.volume ELSE EXCLUDED.volume END,
-                source = CASE WHEN candles.source = 'mstock-worker' THEN candles.source ELSE EXCLUDED.source END;
+                open = CASE WHEN candles.source = 'mstock-worker' AND NOT @closed THEN candles.open ELSE EXCLUDED.open END,
+                high = CASE WHEN candles.source = 'mstock-worker' AND NOT @closed THEN candles.high ELSE EXCLUDED.high END,
+                low = CASE WHEN candles.source = 'mstock-worker' AND NOT @closed THEN candles.low ELSE EXCLUDED.low END,
+                close = CASE WHEN candles.source = 'mstock-worker' AND NOT @closed THEN candles.close ELSE EXCLUDED.close END,
+                volume = CASE WHEN candles.source = 'mstock-worker' AND NOT @closed THEN candles.volume ELSE EXCLUDED.volume END,
+                source = CASE WHEN candles.source = 'mstock-worker' AND NOT @closed THEN candles.source ELSE EXCLUDED.source END;
             """;
 
+        var nowUtc = DateTimeOffset.UtcNow;
         foreach (var row in rows)
         {
             var barTimeUtc = PlatformCandleTimestamp.ToPostgresTimestamptz(row.BarTime);
+            // A worker bar built across a stream gap is partial; broker history is authoritative once the bucket has closed.
+            var closed = IsBucketClosed(row.BarTime, row.Interval, nowUtc);
             await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = 60 };
+            cmd.Parameters.Add(new NpgsqlParameter("closed", NpgsqlDbType.Boolean) { Value = closed });
             cmd.Parameters.Add(new NpgsqlParameter("symbol", NpgsqlDbType.Text) { Value = row.Symbol.ToUpperInvariant() });
             cmd.Parameters.Add(new NpgsqlParameter("interval", NpgsqlDbType.Text) { Value = row.Interval });
             cmd.Parameters.Add(new NpgsqlParameter("bar_time", NpgsqlDbType.TimestampTz) { Value = barTimeUtc });
@@ -181,6 +185,20 @@ public sealed class TimescaleCandleStore : ICandleStore
             cmd.Parameters.Add(new NpgsqlParameter("source", NpgsqlDbType.Text) { Value = row.Source });
             await cmd.ExecuteNonQueryAsync(cancellationToken);
         }
+    }
+
+    internal static bool IsBucketClosed(DateTimeOffset barTime, string interval, DateTimeOffset nowUtc)
+    {
+        var length = interval switch
+        {
+            "minute" => TimeSpan.FromMinutes(1),
+            "5minute" => TimeSpan.FromMinutes(5),
+            "15minute" => TimeSpan.FromMinutes(15),
+            "30minute" => TimeSpan.FromMinutes(30),
+            "60minute" or "hour" => TimeSpan.FromHours(1),
+            _ => TimeSpan.FromDays(1),
+        };
+        return barTime + length <= nowUtc;
     }
 
     public async Task<int> DeleteCandlesBySourcesAsync(
@@ -405,13 +423,70 @@ public sealed class TimescaleCandleStore : ICandleStore
         }
     }
 
+    public async Task<IReadOnlyDictionary<string, StoredSessionSnapshot>> ReadSessionSnapshotsAsync(
+        DateOnly istDate,
+        CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, StoredSessionSnapshot>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(ConnectionString))
+        {
+            return result;
+        }
+
+        var sessionStartUtc = new DateTimeOffset(istDate.ToDateTime(new TimeOnly(9, 15)), TimeSpan.FromHours(5.5)).ToUniversalTime();
+        var sessionEndUtc = new DateTimeOffset(istDate.ToDateTime(new TimeOnly(15, 30)), TimeSpan.FromHours(5.5)).ToUniversalTime();
+        try
+        {
+            await using var conn = new NpgsqlConnection(ConnectionString);
+            await conn.OpenAsync(cancellationToken);
+            const string sql = """
+                WITH today AS (
+                    SELECT symbol,
+                           (array_agg(open ORDER BY bar_time))[1] AS open,
+                           (array_agg(close ORDER BY bar_time DESC))[1] AS close,
+                           max(bar_time) AS last_bar
+                    FROM candles
+                    WHERE interval = 'minute' AND bar_time >= @from AND bar_time < @to
+                    GROUP BY symbol
+                ), prev AS (
+                    SELECT DISTINCT ON (symbol) symbol, close
+                    FROM candles
+                    WHERE interval IN ('minute', '5minute', '15minute')
+                      AND bar_time < @from
+                      AND bar_time >= @from - interval '10 days'
+                    ORDER BY symbol, bar_time DESC
+                )
+                SELECT t.symbol, t.open, t.close, t.last_bar, COALESCE(p.close, 0)
+                FROM today t LEFT JOIN prev p ON p.symbol = t.symbol;
+                """;
+            await using var cmd = new NpgsqlCommand(sql, conn) { CommandTimeout = 30 };
+            cmd.Parameters.Add(new NpgsqlParameter("from", NpgsqlDbType.TimestampTz) { Value = sessionStartUtc });
+            cmd.Parameters.Add(new NpgsqlParameter("to", NpgsqlDbType.TimestampTz) { Value = sessionEndUtc });
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                result[reader.GetString(0)] = new StoredSessionSnapshot(
+                    reader.GetDecimal(1),
+                    reader.GetDecimal(2),
+                    reader.GetFieldValue<DateTimeOffset>(3),
+                    reader.GetDecimal(4));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Timescale session snapshot query failed for {Date}", istDate);
+        }
+
+        return result;
+    }
+
     private void LogUpsertParameters(NpgsqlCommand cmd, string symbol, string interval)
     {
         foreach (NpgsqlParameter param in cmd.Parameters)
         {
             var value = param.Value;
             var clr = value?.GetType().FullName ?? "null";
-            _log.LogInformation(
+            _log.LogDebug(
                 "Timescale upsert parameter {Name} npgsql={NpgsqlType} clr={ClrType} value={Value}",
                 param.ParameterName,
                 param.NpgsqlDbType,

@@ -8,7 +8,8 @@ public sealed class StrategyRecommendationEngine(
     ZoneSessionTracker zoneSessions,
     GapSessionTracker gapSessions,
     GapAnalyzerBenchmarkCache gapBenchmarks,
-    TradeHistoryStore history)
+    TradeHistoryStore history,
+    StrategyChartCache charts)
 {
     private readonly object _backtestGate = new();
     private readonly Dictionary<string, (DateOnly Day, ZoneRejectionBacktestResult Result)> _backtests = new(StringComparer.OrdinalIgnoreCase);
@@ -30,18 +31,7 @@ public sealed class StrategyRecommendationEngine(
             }
 
             ct.ThrowIfCancellationRequested();
-            ChartResponse? chart;
-            try
-            {
-                chart = market.ChartAsync(symbol.Name, TenAmIntradayPattern.ChartInterval, ct)
-                    .GetAwaiter()
-                    .GetResult();
-            }
-            catch
-            {
-                continue;
-            }
-
+            var chart = charts.Get(symbol.Name, TenAmIntradayPattern.ChartInterval);
             if (chart is null || chart.Candles.Count == 0)
             {
                 continue;
@@ -134,18 +124,7 @@ public sealed class StrategyRecommendationEngine(
         out GapFailedRallySignal? signal)
     {
         signal = null;
-        ChartResponse? chart5;
-        try
-        {
-            chart5 = market.ChartAsync(symbol.Name, GapFailedRallyPattern.ChartInterval, ct)
-                .GetAwaiter()
-                .GetResult();
-        }
-        catch
-        {
-            return false;
-        }
-
+        var chart5 = charts.Get(symbol.Name, GapFailedRallyPattern.ChartInterval);
         if (chart5 is not { Candles.Count: > 0 }
             || !GapFailedRallyPattern.TryBuildLiveSignal(symbol, chart5.Candles, now, out signal)
             || signal is null

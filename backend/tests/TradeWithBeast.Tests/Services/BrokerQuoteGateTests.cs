@@ -83,6 +83,41 @@ public sealed class BrokerQuoteGateTests
     }
 
     [Fact]
+    public void Accepts_stock_ltp_near_previous_close_when_stored_last_is_stale_seed()
+    {
+        if (!NseCashSession.IsLiveIntradayWindowNow())
+        {
+            return;
+        }
+
+        var decision = BrokerQuoteGate.EvaluateLastPrice(
+            "RELIANCE",
+            incomingLast: 1287.2m,
+            storedLast: 2988m,
+            todayOpen: 0m,
+            previousClose: 1284.7m);
+        Assert.True(decision.Accept);
+    }
+
+    [Fact]
+    public void Rejects_stock_ltp_far_from_both_stored_last_and_previous_close()
+    {
+        if (!NseCashSession.IsLiveIntradayWindowNow())
+        {
+            return;
+        }
+
+        var decision = BrokerQuoteGate.EvaluateLastPrice(
+            "RELIANCE",
+            incomingLast: 1287.2m,
+            storedLast: 2988m,
+            todayOpen: 0m,
+            previousClose: 2988m);
+        Assert.False(decision.Accept);
+        Assert.Equal(BrokerQuoteGate.RejectReason.DeviationFromAnchor, decision.Reason);
+    }
+
+    [Fact]
     public void ShouldApplyTodayOpen_rejects_open_far_from_anchor_when_session_live()
     {
         if (!NseCashSession.IsLiveIntradayWindowNow())

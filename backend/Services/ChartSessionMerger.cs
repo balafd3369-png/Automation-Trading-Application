@@ -33,6 +33,13 @@ public static class ChartSessionMerger
     public static DateTimeOffset ParseIst(string raw)
     {
         var text = raw.Trim();
+        // m.Stock intraday sends "2026-12-14T10:15:00+05" — the IST offset truncated to whole hours.
+        // Reading it as +05:00 shifts every bar 30 minutes late, so treat the wall-clock time as IST.
+        if (text.EndsWith("+05", StringComparison.Ordinal))
+        {
+            text = text[..^3].Replace('T', ' ');
+        }
+
         var formats = new[] { "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd H:mm:ss" };
         if (!DateTime.TryParseExact(text, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
         {

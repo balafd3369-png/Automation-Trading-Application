@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +18,7 @@ public sealed class MarketDataWorker : BackgroundService
     private static readonly TimeSpan SubscribeRefresh = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan IdleReconnect = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan DemoTickInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan SlowFrameThreshold = TimeSpan.FromMilliseconds(500);
 
     private readonly IOptionsMonitor<ChartOptions> _options;
     private readonly MStockAuthClient _auth;
@@ -159,6 +161,7 @@ public sealed class MarketDataWorker : BackgroundService
         using var socket = new ClientWebSocket();
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
         await socket.ConnectAsync(uri, ct);
+        StreamCoverageTracker.MarkGap();
         var wsTarget = $"{uri.Scheme}://{uri.Host}{uri.AbsolutePath}";
         _log.LogInformation(
             "MarketDataWorker m.Stock WebSocket connected to {WsUrl} (sessionRevision={Revision}, token …{TokenFingerprint}, query=API_KEY+ACCESS_TOKEN).",
@@ -185,6 +188,7 @@ public sealed class MarketDataWorker : BackgroundService
         var lastSubscribe = DateTimeOffset.UtcNow;
         var lastTick = DateTimeOffset.UtcNow;
         var lastDiagFlush = DateTimeOffset.UtcNow;
+        var lastSlowFrameLog = DateTimeOffset.MinValue;
         var ingest = new WsIngestDiagnostics();
 
         using var receiveBuffer = new MemoryStream(16 * 1024);
@@ -293,6 +297,7 @@ public sealed class MarketDataWorker : BackgroundService
             }
 
             lastTick = DateTimeOffset.UtcNow;
+            var frameStarted = Stopwatch.GetTimestamp();
             await _market.IngestWebSocketTicksAsync(ticks, ct);
             foreach (var tick in ticks)
             {
@@ -319,6 +324,16 @@ public sealed class MarketDataWorker : BackgroundService
                 _feed.RecordTick(tick.ExchangeTimestamp);
                 await _pipeline.ProcessTickAsync(board, tick.Last, tick.Open, ct);
                 _market.TryApplyWorkerBoardTick(board, tick.Last, tick.ExchangeTimestamp);
+            }
+
+            var frameElapsed = Stopwatch.GetElapsedTime(frameStarted);
+            if (frameElapsed > SlowFrameThreshold && DateTimeOffset.UtcNow - lastSlowFrameLog > TimeSpan.FromMinutes(1))
+            {
+                lastSlowFrameLog = DateTimeOffset.UtcNow;
+                _log.LogWarning(
+                    "m.Stock feed handling is slow: {Ms:F0} ms for {Count} ticks. Prices will lag the exchange if this persists.",
+                    frameElapsed.TotalMilliseconds,
+                    ticks.Count);
             }
 
             MaybeFlushIngestDiagnostics(ref lastDiagFlush, ingest);

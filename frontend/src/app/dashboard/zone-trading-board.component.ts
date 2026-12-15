@@ -8,7 +8,7 @@ import {
   inject,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Subscription, interval, startWith, switchMap } from 'rxjs';
+import { Subscription, catchError, interval, of, startWith, switchMap } from 'rxjs';
 import { stashMarketSymbolPick } from '../core/app-navigation.util';
 import { BoardService } from '../core/board.service';
 import { MAJOR_EQUITY_COUNT, isMajorEquity } from '../core/major-equity-universe';
@@ -68,21 +68,20 @@ export class ZoneTradingBoardComponent implements OnInit, OnDestroy {
   private poll?: Subscription;
 
   ngOnInit(): void {
+    // A failed request must not end the poll; the board keeps its last data and recovers on the next tick.
     this.poll = interval(12_000)
       .pipe(
         startWith(0),
-        switchMap(() => this.board.openVsZones()),
+        switchMap(() => this.board.openVsZones().pipe(catchError(() => of(null)))),
       )
-      .subscribe({
-        next: (payload) => {
+      .subscribe((payload) => {
+        if (payload) {
           this.data = payload;
           this.error = '';
-          this.cdr.markForCheck();
-        },
-        error: () => {
-          this.error = 'Could not load zone board. Is the API running on port 45211?';
-          this.cdr.markForCheck();
-        },
+        } else if (!this.data) {
+          this.error = 'Could not load zone board. Retrying…';
+        }
+        this.cdr.markForCheck();
       });
   }
 

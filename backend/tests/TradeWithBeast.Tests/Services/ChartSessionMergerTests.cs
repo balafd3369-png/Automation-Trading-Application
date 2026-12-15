@@ -6,6 +6,20 @@ namespace TradeWithBeast.Tests.Services;
 public sealed class ChartSessionMergerTests
 {
     [Fact]
+    public void ParseIst_treats_mstock_truncated_plus05_offset_as_ist_wall_clock()
+    {
+        var parsed = ChartSessionMerger.ParseIst("2026-12-14T10:15:00+05");
+        Assert.Equal(new DateTimeOffset(2026, 12, 14, 10, 15, 0, TimeSpan.FromHours(5.5)), parsed);
+    }
+
+    [Fact]
+    public void ParseIst_keeps_full_offsets_unchanged()
+    {
+        var parsed = ChartSessionMerger.ParseIst("2026-12-14T10:15:00+05:30");
+        Assert.Equal(new DateTimeOffset(2026, 12, 14, 4, 45, 0, TimeSpan.Zero), parsed.ToUniversalTime());
+    }
+
+    [Fact]
     public void LastBarIsToday_false_for_old_unix_bar()
     {
         var old = new DateTimeOffset(2026, 9, 11, 15, 15, 0, ChartSessionMerger.ParseIst("2026-09-11 15:15:00").Offset);

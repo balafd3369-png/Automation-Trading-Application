@@ -33,6 +33,11 @@ public sealed class PlatformCandlePipeline
     private readonly ILogger<PlatformCandlePipeline> _log;
     private readonly object _gate = new();
     private readonly Dictionary<string, SymbolState> _symbols = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _dirty = new(StringComparer.OrdinalIgnoreCase);
+    private int _flushLoopStarted;
+    private static readonly TimeSpan FlushEvery = TimeSpan.FromSeconds(1);
+    // Each Redis refresh re-reads the series from Timescale; live tails reach clients through the hub broadcast.
+    private static readonly TimeSpan RedisRefreshEvery = TimeSpan.FromSeconds(10);
 
     public PlatformCandlePipeline(
         IOptionsMonitor<ChartOptions> options,
@@ -61,7 +66,11 @@ public sealed class PlatformCandlePipeline
         await WarmPreloadAllAsync(cancellationToken);
     }
 
-    public async Task ProcessTickAsync(
+    /// <summary>
+    /// Records the tick only. The WebSocket receive loop awaits this per tick, so bar building and persistence
+    /// run in <see cref="RunFlushLoopAsync"/>; doing them inline made the loop fall minutes behind the exchange.
+    /// </summary>
+    public Task ProcessTickAsync(
         string symbol,
         decimal last,
         decimal todayOpen,
@@ -70,13 +79,10 @@ public sealed class PlatformCandlePipeline
         var chart = _options.CurrentValue;
         if (last <= 0 || !PlatformEquityLiveSupport.IsLivePlatformSymbol(symbol, chart))
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        var isMcxCommodity = CommodityUniverse.IsCommodity(symbol);
-
-        List<(string interval, ChartBar tail)> broadcasts;
-        var sw = Stopwatch.StartNew();
+        EnsureFlushLoopStarted();
         lock (_gate)
         {
             var state = GetOrCreateState(symbol);
@@ -90,7 +96,7 @@ public sealed class PlatformCandlePipeline
                 state.TodayOpen = last;
             }
 
-            if (isMcxCommodity)
+            if (CommodityUniverse.IsCommodity(symbol))
             {
                 IntradayTickBuilder.RecordMcx(state.Ticks, last);
             }
@@ -99,7 +105,59 @@ public sealed class PlatformCandlePipeline
                 IntradayTickBuilder.Record(state.Ticks, last);
             }
 
-            broadcasts = [];
+            _dirty.Add(symbol);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void EnsureFlushLoopStarted()
+    {
+        if (Interlocked.CompareExchange(ref _flushLoopStarted, 1, 0) == 0)
+        {
+            _ = Task.Run(() => RunFlushLoopAsync(CancellationToken.None));
+        }
+    }
+
+    private async Task RunFlushLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(FlushEvery, cancellationToken);
+                string[] symbols;
+                lock (_gate)
+                {
+                    symbols = [.. _dirty];
+                    _dirty.Clear();
+                }
+
+                foreach (var symbol in symbols)
+                {
+                    await FlushSymbolAsync(symbol, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Platform candle flush cycle failed; continuing.");
+            }
+        }
+    }
+
+    private async Task FlushSymbolAsync(string symbol, CancellationToken cancellationToken)
+    {
+        var isMcxCommodity = CommodityUniverse.IsCommodity(symbol);
+        var sw = Stopwatch.StartNew();
+        List<(string interval, List<ChartBar> tailBars)> updates = [];
+        bool refreshRedis;
+        lock (_gate)
+        {
+            var state = GetOrCreateState(symbol);
             foreach (var interval in Intervals)
             {
                 var bars = isMcxCommodity
@@ -111,39 +169,43 @@ public sealed class PlatformCandlePipeline
                 }
 
                 state.LastBars[interval] = bars;
-                broadcasts.Add((interval, bars[^1]));
+                // Earlier bars were persisted while they were forming; the previous bar is included so its final tick lands.
+                updates.Add((interval, bars.Skip(Math.Max(0, bars.Count - 2)).ToList()));
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            refreshRedis = now - state.LastRedisRefreshUtc >= RedisRefreshEvery;
+            if (refreshRedis)
+            {
+                state.LastRedisRefreshUtc = now;
             }
         }
 
-        if (broadcasts.Count == 0)
+        if (updates.Count == 0)
         {
             return;
         }
 
         try
         {
-            foreach (var (interval, _) in broadcasts)
+            foreach (var (interval, tailBars) in updates)
             {
-                List<ChartBar> bars;
-                lock (_gate)
+                await _store.UpsertCandlesAsync(tailBars.Select(b => ToRow(symbol, interval, b)).ToList(), cancellationToken);
+                if (refreshRedis)
                 {
-                    bars = _symbols[symbol].LastBars[interval].ToList();
+                    await RefreshRedisAsync(symbol, interval, cancellationToken);
                 }
-
-                var rows = bars.Select(b => ToRow(symbol, interval, b)).ToList();
-                await _store.UpsertCandlesAsync(rows, cancellationToken);
-                await RefreshRedisAsync(symbol, interval, cancellationToken);
             }
 
             sw.Stop();
-            ChartPlatformMetrics.RecordCandleBuild(sw.Elapsed.TotalMilliseconds, broadcasts.Count);
+            ChartPlatformMetrics.RecordCandleBuild(sw.Elapsed.TotalMilliseconds, updates.Count);
 
-            foreach (var (interval, tail) in broadcasts)
+            foreach (var (interval, tailBars) in updates)
             {
-                await BroadcastCandleAsync(symbol, interval, tail, cancellationToken);
+                await BroadcastCandleAsync(symbol, interval, tailBars[^1], cancellationToken);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.LogWarning(ex, "Platform candle pipeline failed for {Symbol}", symbol);
         }
@@ -265,6 +327,7 @@ public sealed class PlatformCandlePipeline
     private sealed class SymbolState
     {
         public decimal TodayOpen { get; set; }
+        public DateTimeOffset LastRedisRefreshUtc { get; set; }
         public List<IntradayTickBuilder.Tick> Ticks { get; } = [];
         public Dictionary<string, List<ChartBar>> LastBars { get; } =
             new(StringComparer.OrdinalIgnoreCase);

@@ -89,6 +89,7 @@ import {
 import { StrategyRecommendationPreviewComponent } from './shared/strategy-recommendation-preview.component';
 import { StrategyStructureExecuteService } from './core/strategy-structure-execute.service';
 import { canExecuteFullStructure } from './core/strategy-structure-execute.util';
+import { formatInr, inrInWords } from './core/indian-amount.util';
 import { StrategyStructureExecuteDialogComponent } from './strategy-structure-execute/strategy-structure-execute-dialog.component';
 import {
   StrategyLiveRecommendation,
@@ -357,7 +358,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   readonly auth = inject(AuthService);
   readonly requireAuth = environment.requireAuth;
   private readonly optionChainPollMs =
-    (environment as { optionChainPollMs?: number }).optionChainPollMs ?? 4000;
+    (environment as { optionChainPollMs?: number }).optionChainPollMs ?? 2000;
   private readonly marketBreadth = inject(MarketBreadthStore);
   private readonly chartPersistence = inject(ChartPersistenceService);
   private readonly boardPoll = inject(BoardPollStore);
@@ -379,6 +380,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   private readonly optionChainReload = new Subject<void>();
   private readonly strategyFeedReload = new Subject<void>();
   optionsStrategyRecommendations: StrategyLiveRecommendation[] = [];
+  optionsStrategyFeedOpen = false;
   strategyFeedUpdatedAt: string | null = null;
   private readonly strategyRecContractCache = new Map<string, StrategyRecommendationOptionContract>();
   private readonly historyReload = new Subject<void>();
@@ -548,6 +550,8 @@ export class AppComponent implements OnInit, AfterViewInit {
       : 'contract';
   optionChartError = '';
   optionQuotes = new Map<string, OptionMarketQuote>();
+  private readonly optionTicks = new Map<string, { dir: 'up' | 'down'; at: number }>();
+  private static readonly OPTION_TICK_FLASH_MS = 1500;
   /** `UNDERLYING|expiry` the current `optionQuotes` belong to. */
   private optionQuotesKey = '';
   /** True while the latest option-chain HTTP request is in flight. */
@@ -571,6 +575,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   readonly paperLedgerPageSize = 10;
   paperLedgerDetailTradeId: string | null = null;
   paperLedgerPnlFilter: 'all' | 'positive' | 'negative' = 'all';
+  paperLedgerStrategyCode: string | null = null;
   /** IST calendar dates `yyyy-MM-dd` — single day when only From is set. */
   historyDateFrom: string | null = null;
   historyDateTo: string | null = null;
@@ -1811,8 +1816,56 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.paperLedgerDetailTradeId = null;
   }
 
-  /** Paper tab — every paper trade (all strategies), same period as history filters. */
+  /** Paper tab — trades for the selected ledger strategy chip (all strategies when none is selected). */
   paperLedgerTrades(): PaperTradeHistoryItem[] {
+    const items = this.paperLedgerTradesAllStrategies();
+    const code = this.paperLedgerStrategyCode;
+    return code ? items.filter((t) => (t.strategy ?? '') === code) : items;
+  }
+
+  paperLedgerStrategyTabs(): { code: string; label: string; trades: number; netPnl: number }[] {
+    const groups = new Map<string, { code: string; label: string; trades: number; netPnl: number }>();
+    for (const trade of this.paperLedgerTradesAllStrategies()) {
+      const code = trade.strategy ?? '';
+      let group = groups.get(code);
+      if (!group) {
+        group = { code, label: this.historyTradeStrategyLabel(trade) || 'Unlabelled', trades: 0, netPnl: 0 };
+        groups.set(code, group);
+      }
+      group.trades++;
+      if (trade.status === 'CLOSED') {
+        group.netPnl += trade.pnl ?? 0;
+      }
+    }
+    const selected = this.paperLedgerStrategyCode;
+    if (selected && !groups.has(selected)) {
+      groups.set(selected, {
+        code: selected,
+        label: formatPaperHistoryStrategyLabel(selected) || selected,
+        trades: 0,
+        netPnl: 0,
+      });
+    }
+    return [...groups.values()].sort((a, b) => b.trades - a.trades || a.label.localeCompare(b.label));
+  }
+
+  paperLedgerSelectedStrategyLabel(): string {
+    const code = this.paperLedgerStrategyCode;
+    if (!code) return 'All strategies';
+    return this.paperLedgerStrategyTabs().find((t) => t.code === code)?.label ?? code;
+  }
+
+  setPaperLedgerStrategy(code: string | null): void {
+    this.paperLedgerStrategyCode = code;
+    this.paperLedgerPage = 1;
+    this.paperLedgerDetailTradeId = null;
+    this.bumpView();
+  }
+
+  readonly formatInr = formatInr;
+  readonly inrInWords = inrInWords;
+
+  private paperLedgerTradesAllStrategies(): PaperTradeHistoryItem[] {
     if (this.historyCustomDateOpen && !this.historyDateFrom) {
       return [];
     }
@@ -3552,7 +3605,12 @@ export class AppComponent implements OnInit, AfterViewInit {
     quotes: OptionMarketQuote[],
     underlying = this.optionUnderlying,
   ): void {
-    this.optionQuotesKey = this.optionChainWarmKey(underlying, this.optionExpiry);
+    const key = this.optionChainWarmKey(underlying, this.optionExpiry);
+    const previous = key === this.optionQuotesKey ? this.optionQuotes : null;
+    if (!previous) {
+      this.optionTicks.clear();
+    }
+    this.optionQuotesKey = key;
     this.optionQuotes = new Map(
       quotes
         .filter((quote) => this.strikeWithinOptionWindow(Number(quote.strike), underlying))
@@ -3565,6 +3623,22 @@ export class AppComponent implements OnInit, AfterViewInit {
           ];
         }),
     );
+    if (previous) {
+      const now = Date.now();
+      for (const [quoteKey, quote] of this.optionQuotes) {
+        const before = previous.get(quoteKey)?.last;
+        const after = quote.last;
+        if (before != null && after != null && after !== before) {
+          this.optionTicks.set(quoteKey, { dir: after > before ? 'up' : 'down', at: now });
+        }
+      }
+    }
+  }
+
+  /** Direction of the latest premium change, only while the flash is showing. */
+  optionTick(contract: OptionContract): 'up' | 'down' | null {
+    const tick = this.optionTicks.get(this.optionQuoteKey(contract.strike, contract.side));
+    return tick && Date.now() - tick.at < AppComponent.OPTION_TICK_FLASH_MS ? tick.dir : null;
   }
 
   private rememberOptionChainWarm(underlying: string, expiry: string, quotes: OptionMarketQuote[]): void {
@@ -4073,9 +4147,10 @@ export class AppComponent implements OnInit, AfterViewInit {
     return underlying === 'SENSEX' ? 4 : 2;
   }
 
-  /** m.Stock silently resolves a non-existent weekly date to the monthly contract, so these must never list weeklies. */
+  /** Only NIFTY and SENSEX list weekly contracts; stock options and the other indices have no weekly dates. */
   private hasMonthlyExpiryOnly(underlying: string): boolean {
-    return underlying === 'BANKNIFTY' || underlying === 'FINNIFTY' || underlying === 'MIDCPNIFTY';
+    const u = underlying.toUpperCase();
+    return u !== 'NIFTY' && u !== 'SENSEX';
   }
 
   private isLastWeekdayOfMonth(day: Date): boolean {

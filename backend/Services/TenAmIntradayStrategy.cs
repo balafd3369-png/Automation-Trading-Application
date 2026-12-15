@@ -5,7 +5,8 @@ namespace TradeWithBeast.Services;
 
 public sealed class TenAmIntradayStrategy(
     MockMarketService market,
-    TenAmSessionTracker sessions) : IPaperStrategy
+    TenAmSessionTracker sessions,
+    StrategyChartCache charts) : IPaperStrategy
 {
     private static readonly string[] IndexSymbols = ["NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"];
 
@@ -36,19 +37,7 @@ public sealed class TenAmIntradayStrategy(
                 continue;
             }
 
-            ChartResponse? chart;
-            try
-            {
-                chart = market
-                    .ChartAsync(indexName, TenAmIntradayPattern.ChartInterval, CancellationToken.None)
-                    .GetAwaiter()
-                    .GetResult();
-            }
-            catch
-            {
-                continue;
-            }
-
+            var chart = charts.Get(indexName, TenAmIntradayPattern.ChartInterval);
             if (chart is null || chart.Candles.Count == 0)
             {
                 continue;
@@ -125,18 +114,7 @@ public sealed class TenAmIntradayStrategy(
                 continue;
             }
 
-            ChartResponse? chart;
-            try
-            {
-                chart = market.ChartAsync(stock.Name, TenAmIntradayPattern.ChartInterval, CancellationToken.None)
-                    .GetAwaiter()
-                    .GetResult();
-            }
-            catch
-            {
-                continue;
-            }
-
+            var chart = charts.Get(stock.Name, TenAmIntradayPattern.ChartInterval);
             if (chart is null || chart.Candles.Count == 0)
             {
                 continue;

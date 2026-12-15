@@ -8,13 +8,16 @@ public sealed class NseEquityInstrumentTokenResolver
 {
     private readonly IBrokerMarketClient _broker;
     private readonly ILogger<NseEquityInstrumentTokenResolver> _log;
+    private readonly EquityInstrumentTokenStore? _store;
 
     public NseEquityInstrumentTokenResolver(
         IBrokerMarketClient broker,
-        ILogger<NseEquityInstrumentTokenResolver> log)
+        ILogger<NseEquityInstrumentTokenResolver> log,
+        EquityInstrumentTokenStore? store = null)
     {
         _broker = broker;
         _log = log;
+        _store = store;
     }
 
     public async Task<int> ResolveAsync(string symbol, CancellationToken cancellationToken = default)
@@ -54,6 +57,15 @@ public sealed class NseEquityInstrumentTokenResolver
         }
 
         IndexUniverse.RegisterEquityInstrumentToken(name, quote.InstrumentToken);
+        try
+        {
+            _store?.Save(name, quote.InstrumentToken);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not persist equity instrument token for {Symbol}", name);
+        }
+
         _log.LogInformation("Resolved equity instrument token {Symbol} -> {Token}", name, quote.InstrumentToken);
         return quote.InstrumentToken;
     }

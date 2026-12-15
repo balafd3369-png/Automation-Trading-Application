@@ -99,7 +99,8 @@ public static class IndexUniverse
     {
         var name = underlying.ToUpperInvariant();
         var weekday = OptionExpiryWeekday(name);
-        var monthlyOnly = name is "BANKNIFTY" or "FINNIFTY" or "MIDCPNIFTY";
+        // Only NIFTY and SENSEX list weekly contracts; stock options and the other indices expire monthly.
+        var monthlyOnly = name is not ("NIFTY" or "SENSEX");
         var from = date.Date;
         var nominal = from;
         for (var guard = 0; guard < 400; guard++, nominal = nominal.AddDays(1))

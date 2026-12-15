@@ -749,7 +749,13 @@
               >
                 <span class="chev" aria-hidden="true">▸</span>
                 <span class="file option-strike">{{ row.strike }}<small>CE</small></span>
-                <span class="option-market" [class.up]="optionTone(row) === 'up'" [class.down]="optionTone(row) === 'down'">
+                <span
+                  class="option-market"
+                  [class.up]="optionTone(row) === 'up'"
+                  [class.down]="optionTone(row) === 'down'"
+                  [class.tick-up]="optionTick(row) === 'up'"
+                  [class.tick-down]="optionTick(row) === 'down'"
+                >
                   @if (row.last != null) {
                     <strong>{{ row.last | number: '1.2-2' }}</strong>
                   } @else if (optionPriceLoading()) {
@@ -961,13 +967,26 @@
           </div>
         </div>
         @if (optionsStrategyRecommendations.length) {
-          <section class="options-strategy-feed" aria-label="Strategy opportunities for this index">
+          <section
+            class="options-strategy-feed"
+            [class.options-strategy-feed--collapsed]="!optionsStrategyFeedOpen"
+            aria-label="Strategy opportunities for this index"
+          >
             <header class="options-strategy-feed-head">
-              <h3>Strategy opportunities</h3>
+              <button
+                type="button"
+                class="options-strategy-feed-toggle"
+                [attr.aria-expanded]="optionsStrategyFeedOpen"
+                (click)="optionsStrategyFeedOpen = !optionsStrategyFeedOpen"
+              >
+                <span aria-hidden="true">{{ optionsStrategyFeedOpen ? '▾' : '▸' }}</span>
+                <h3>Strategy opportunities ({{ optionsStrategyRecommendations.length }})</h3>
+              </button>
               @if (strategyFeedUpdatedAt) {
                 <span class="options-strategy-feed-updated">Updated {{ strategyFeedUpdatedAt | date: 'shortTime' }}</span>
               }
             </header>
+            @if (optionsStrategyFeedOpen) {
             <ul class="options-strategy-feed-list">
               @for (rec of optionsStrategyRecommendations; track rec.id) {
                 <li class="options-strategy-feed-row">
@@ -1011,6 +1030,7 @@
                 </li>
               }
             </ul>
+            }
           </section>
         }
       }
@@ -2163,6 +2183,62 @@
           </header>
           @if (tradeHistory) {
             <div class="paper-ledger-body">
+            @if (paperLedgerStrategyTabs().length) {
+              <div class="paper-ledger-strategy-tabs" role="tablist" aria-label="Filter trades by strategy">
+                <button
+                  type="button"
+                  role="tab"
+                  class="paper-ledger-strategy-tab"
+                  [class.active]="!paperLedgerStrategyCode"
+                  [attr.aria-selected]="!paperLedgerStrategyCode"
+                  (click)="setPaperLedgerStrategy(null)"
+                >
+                  All strategies
+                </button>
+                @for (tab of paperLedgerStrategyTabs(); track tab.code) {
+                  <button
+                    type="button"
+                    role="tab"
+                    class="paper-ledger-strategy-tab"
+                    [class.active]="paperLedgerStrategyCode === tab.code"
+                    [attr.aria-selected]="paperLedgerStrategyCode === tab.code"
+                    (click)="setPaperLedgerStrategy(tab.code)"
+                  >
+                    {{ tab.label }}
+                    <small>
+                      {{ tab.trades }} ·
+                      <span [class.up]="tab.netPnl > 0" [class.down]="tab.netPnl < 0">{{ formatInr(tab.netPnl) }}</span>
+                    </small>
+                  </button>
+                }
+              </div>
+              @let ledgerNet = paperLedgerSummary().realizedPnl;
+              @let ledgerProfit = paperLedgerPositivePnlSum();
+              @let ledgerLoss = paperLedgerNegativePnlSum();
+              <section class="paper-ledger-words" aria-label="Profit and loss in numbers and words">
+                <header class="paper-ledger-words-head">
+                  <strong>{{ paperLedgerSelectedStrategyLabel() }}</strong>
+                  <span>{{ paperLedgerSummary().closedTrades }} closed · {{ paperLedgerSummary().openTrades }} open</span>
+                </header>
+                <div class="paper-ledger-words-grid">
+                  <div class="paper-ledger-words-cell net" [class.up]="ledgerNet > 0" [class.down]="ledgerNet < 0">
+                    <span class="paper-ledger-words-label">{{ ledgerNet >= 0 ? 'Net profit' : 'Net loss' }}</span>
+                    <b>{{ formatInr(ledgerNet) }}</b>
+                    <small>{{ inrInWords(ledgerNet) }}</small>
+                  </div>
+                  <div class="paper-ledger-words-cell up">
+                    <span class="paper-ledger-words-label">Total profit · {{ paperLedgerClosedWinners().length }} trades</span>
+                    <b>{{ formatInr(ledgerProfit) }}</b>
+                    <small>{{ inrInWords(ledgerProfit) }}</small>
+                  </div>
+                  <div class="paper-ledger-words-cell down">
+                    <span class="paper-ledger-words-label">Total loss · {{ paperLedgerClosedLosers().length }} trades</span>
+                    <b>{{ formatInr(ledgerLoss) }}</b>
+                    <small>{{ inrInWords(ledgerLoss) }}</small>
+                  </div>
+                </div>
+              </section>
+            }
             <div class="paper-ledger-metrics" role="group" aria-label="Period summary">
               <span class="history-metric history-metric-pnl">
                 Net realized P&amp;L
@@ -2170,7 +2246,7 @@
                   <small class="history-metric-sub">{{ historyDateFilterLabel() }}</small>
                 }
                 <b [class.up]="paperLedgerSummary().realizedPnl >= 0" [class.down]="paperLedgerSummary().realizedPnl < 0">
-                  ₹{{ paperLedgerSummary().realizedPnl | number: '1.2-2' }}
+                  {{ formatInr(paperLedgerSummary().realizedPnl) }}
                 </b>
               </span>
               <span class="history-metric">
@@ -2184,7 +2260,7 @@
                 (click)="setPaperLedgerPnlFilter('positive')"
               >
                 Total profit
-                <b class="up">₹{{ paperLedgerPositivePnlSum() | number: '1.2-2' }}</b>
+                <b class="up">{{ formatInr(paperLedgerPositivePnlSum()) }}</b>
                 <small class="history-metric-sub">{{ paperLedgerClosedWinners().length }} trades</small>
               </button>
               <button
@@ -2194,7 +2270,7 @@
                 (click)="setPaperLedgerPnlFilter('negative')"
               >
                 Total loss
-                <b class="down">₹{{ paperLedgerNegativePnlSum() | number: '1.2-2' }}</b>
+                <b class="down">{{ formatInr(paperLedgerNegativePnlSum()) }}</b>
                 <small class="history-metric-sub">{{ paperLedgerClosedLosers().length }} trades</small>
               </button>
               <span class="history-metric">
@@ -2221,7 +2297,7 @@
                   <header class="paper-ledger-split-head">
                     <div class="paper-ledger-split-head-main">
                       <h3 class="paper-ledger-split-title up">Positive trades</h3>
-                      <span class="paper-ledger-split-sum up">₹{{ paperLedgerPositivePnlSum() | number: '1.2-2' }} · {{ paperLedgerClosedWinners().length }}</span>
+                      <span class="paper-ledger-split-sum up">{{ formatInr(paperLedgerPositivePnlSum()) }} · {{ paperLedgerClosedWinners().length }}</span>
                     </div>
                     @if (paperLedgerClosedWinners().length) {
                       <button type="button" class="paper-ledger-split-link" (click)="setPaperLedgerPnlFilter('positive')">Filter list</button>
@@ -2233,7 +2309,7 @@
                         <li>
                           <span class="paper-ledger-split-symbol">{{ trade.underlying }}</span>
                           <span class="paper-ledger-split-meta">{{ historyTradeQuantityLabel(trade) }} qty · {{ historyTradeStrategyLabel(trade) }}</span>
-                          <span class="up">₹{{ trade.pnl | number: '1.2-2' }}</span>
+                          <span class="up">{{ formatInr(trade.pnl ?? 0) }}</span>
                         </li>
                       }
                     </ul>
@@ -2245,7 +2321,7 @@
                   <header class="paper-ledger-split-head">
                     <div class="paper-ledger-split-head-main">
                       <h3 class="paper-ledger-split-title down">Loss trades</h3>
-                      <span class="paper-ledger-split-sum down">₹{{ paperLedgerNegativePnlSum() | number: '1.2-2' }} · {{ paperLedgerClosedLosers().length }}</span>
+                      <span class="paper-ledger-split-sum down">{{ formatInr(paperLedgerNegativePnlSum()) }} · {{ paperLedgerClosedLosers().length }}</span>
                     </div>
                     @if (paperLedgerClosedLosers().length) {
                       <button type="button" class="paper-ledger-split-link" (click)="setPaperLedgerPnlFilter('negative')">Filter list</button>
@@ -2257,7 +2333,7 @@
                         <li>
                           <span class="paper-ledger-split-symbol">{{ trade.underlying }}</span>
                           <span class="paper-ledger-split-meta">{{ historyTradeQuantityLabel(trade) }} qty · {{ historyTradeStrategyLabel(trade) }}</span>
-                          <span class="down">₹{{ trade.pnl | number: '1.2-2' }}</span>
+                          <span class="down">{{ formatInr(trade.pnl ?? 0) }}</span>
                         </li>
                       }
                     </ul>
@@ -2703,7 +2779,13 @@
               >
                 <span class="chev" aria-hidden="true">▸</span>
                 <span class="file option-strike">{{ row.strike }}<small>PE</small></span>
-                <span class="option-market" [class.up]="optionTone(row) === 'up'" [class.down]="optionTone(row) === 'down'">
+                <span
+                  class="option-market"
+                  [class.up]="optionTone(row) === 'up'"
+                  [class.down]="optionTone(row) === 'down'"
+                  [class.tick-up]="optionTick(row) === 'up'"
+                  [class.tick-down]="optionTick(row) === 'down'"
+                >
                   @if (row.last != null) {
                     <strong>{{ row.last | number: '1.2-2' }}</strong>
                   } @else if (optionPriceLoading()) {

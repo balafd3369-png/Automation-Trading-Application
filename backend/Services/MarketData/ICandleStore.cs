@@ -43,4 +43,18 @@ public interface ICandleStore
         DateOnly fromDateIst,
         DateOnly toDateIst,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Per symbol: first open and latest close of the NSE cash session on <paramref name="istDate"/>,
+    /// plus the last close before that session. Symbols without bars that day are omitted.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, StoredSessionSnapshot>> ReadSessionSnapshotsAsync(
+        DateOnly istDate,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record StoredSessionSnapshot(
+    decimal Open,
+    decimal Close,
+    DateTimeOffset LastBarUtc,
+    decimal PreviousClose);

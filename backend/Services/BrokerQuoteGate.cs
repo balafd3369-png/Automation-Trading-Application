@@ -53,7 +53,8 @@ public static class BrokerQuoteGate
             var max = IndexUniverse.IsIndex(symbolName) ? MaxIndexDeviation : MaxStockDeviation;
             if (deviation > max)
             {
-                if (IndexUniverse.IsIndex(symbolName) && previousClose > 0)
+                // Stored Last can be a stale catalog seed (mock-board.json); a broker previous close is the safer anchor.
+                if (previousClose > 0)
                 {
                     var vsPrev = Math.Abs(incomingLast - previousClose) / previousClose;
                     if (vsPrev <= max)

@@ -50,11 +50,29 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
     private int _refreshLiveInProgress;          // guard: prevent concurrent RefreshLiveAsync background runs
     private bool _demoZoneSeedsApplied;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _quoteRejectLogThrottle = new(StringComparer.OrdinalIgnoreCase);
+    // REST LTP/OHLC snapshots can lag or differ from the websocket feed; while ticks are streaming, they must not overwrite Last.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _streamTickAt = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan StreamTickOwnsLastFor = TimeSpan.FromSeconds(5);
+    private readonly StreamDriftGuard _streamDrift = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _streamDriftLogAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _liveLastAcceptedAt = new(StringComparer.OrdinalIgnoreCase);
+    // Broker daily history carries no bar for the running session, and BrokerQuoteGate rejects every broker
+    // price outside market hours; stored minute candles are the only source for today's open and the
+    // after-hours price of symbols that never received a live tick since startup.
+    private readonly ICandleStore? _candleStore;
+    private IReadOnlyDictionary<string, StoredSessionSnapshot> _storedSession =
+        new Dictionary<string, StoredSessionSnapshot>(StringComparer.OrdinalIgnoreCase);
+    private DateOnly _storedSessionDate;
+    private readonly Dictionary<string, DateOnly> _zoneOpenCorrectedOn = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan StoredSessionRefreshEvery = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan OffSessionQuoteRefreshEvery = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan McxOnlyQuoteRefreshEvery = TimeSpan.FromSeconds(10);
+    private DateTimeOffset _lastOffSessionQuoteRefreshUtc;
     private readonly ConcurrentDictionary<string, (DateTimeOffset SavedAt, IReadOnlyList<OptionChainItem> Chain)> _optionChainCache =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Task<IReadOnlyList<OptionChainItem>>>> _optionChainInflight =
         new(StringComparer.OrdinalIgnoreCase);
-    private static readonly TimeSpan OptionChainLiveFreshFor = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan OptionChainLiveFreshFor = TimeSpan.FromSeconds(1.5);
     private static readonly TimeSpan OptionChainClosedFreshFor = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan OptionChainLiveServeStaleFor = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan OptionChainClosedServeStaleFor = TimeSpan.FromMinutes(30);
@@ -126,8 +144,10 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
         ZoneOhlcArchiveStore zoneArchive,
         WorkerHeartbeatRegistry workerHeartbeats,
         ILogger<MockMarketService> log,
-        NseEquityInstrumentTokenResolver? equityTokenResolver = null)
+        NseEquityInstrumentTokenResolver? equityTokenResolver = null,
+        ICandleStore? candleStore = null)
     {
+        _candleStore = candleStore;
         _store = new SeedStore(Path.Combine(env.ContentRootPath, "data", "mock-board.json"));
         _brokers = brokers;
         _catalog = catalog;
@@ -221,6 +241,16 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
         // from producing wrong B1/B2/S1/S2 zone levels after a large overnight move.
         _zoneArchive.PurgeStaleEntries(NseCashSession.IstToday());
 
+        // Zone priming below reads TodayOpen, so the stored session must be in place before it starts.
+        try
+        {
+            RefreshStoredSessionAsync(cancellationToken).Wait(TimeSpan.FromSeconds(8), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Stored session snapshot load failed at startup.");
+        }
+
         // PeriodicTimer loop — strictly sequential (each tick completes before next starts),
         // no fire-and-forget allocations, missed ticks are dropped rather than stacked.
         _tickCts = new CancellationTokenSource();
@@ -228,6 +258,7 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
         _historyCts = new CancellationTokenSource();
         _ = Task.Run(() => LoadHistoryLoopAsync(_historyCts.Token));
         _ = Task.Run(() => WarmIndexOptionChainsLoopAsync(_historyCts.Token));
+        _ = Task.Run(() => StoredSessionLoopAsync(_historyCts.Token));
         _ = Task.Run(() => PrimePhase1b1ZoneTargetsAsync(_historyCts.Token));
         if (_dhan?.IsActive != true)
         {
@@ -1081,6 +1112,8 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
 
             symbol.Last = last;
             symbol.DataTimestamp = exchangeTimestamp ?? DateTimeOffset.UtcNow;
+            _streamTickAt[symbol.Name] = DateTimeOffset.UtcNow;
+            _liveLastAcceptedAt[symbol.Name] = DateTimeOffset.UtcNow;
             RepairCorruptIndexTodayOpen(symbol);
             RecordIntradayTick(symbol.Name, last, symbol.TodayOpen);
             _feed = $"{_brokers.ActiveDisplayName} websocket (dhan failover)";
@@ -1138,6 +1171,11 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
                     continue;
                 }
 
+                if (_streamDrift.ShouldDropStreamTick(symbol.Name, tick.Last, symbol.Last, DateTimeOffset.UtcNow))
+                {
+                    continue;
+                }
+
                 var failOver = ShouldFailOverBoardLtpToMStock(symbol.Name);
                 var decision = failOver
                     ? new BrokerQuoteGate.LastPriceDecision(true, BrokerQuoteGate.RejectReason.None, tick.Last)
@@ -1155,6 +1193,8 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
 
                 symbol.Last = tick.Last;
                 symbol.DataTimestamp = tick.ExchangeTimestamp ?? DateTimeOffset.UtcNow;
+                _streamTickAt[symbol.Name] = DateTimeOffset.UtcNow;
+                _liveLastAcceptedAt[symbol.Name] = DateTimeOffset.UtcNow;
                 if (tick.InstrumentToken > 0)
                 {
                     symbol.InstrumentToken = tick.InstrumentToken;
@@ -5214,6 +5254,21 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
             return; // A refresh is already in flight — skip.
         }
 
+        // Outside the cash session BrokerQuoteGate rejects every broker LTP, while per-second polling
+        // exhausts the m.Stock quote limit that option chains and strategies share.
+        if (!NseCashSession.IsLiveIntradayWindowNow())
+        {
+            var now = DateTimeOffset.UtcNow;
+            var every = McxTradingSession.IsLiveIntradayWindowNow() ? McxOnlyQuoteRefreshEvery : OffSessionQuoteRefreshEvery;
+            if (now - _lastOffSessionQuoteRefreshUtc < every)
+            {
+                Interlocked.Exchange(ref _refreshLiveInProgress, 0);
+                return;
+            }
+
+            _lastOffSessionQuoteRefreshUtc = now;
+        }
+
         _ = RefreshLiveAsync()
             .ContinueWith(_ => Interlocked.Exchange(ref _refreshLiveInProgress, 0),
                 TaskScheduler.Default);
@@ -5271,7 +5326,7 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
                         continue;
                     }
 
-                    if (ltp.TryGetValue(symbol.Name, out var last) && last > 0)
+                    if (ltp.TryGetValue(symbol.Name, out var last) && last > 0 && !StreamBlocksRest(symbol, last))
                     {
                         var decision = BrokerQuoteGate.EvaluateLastPrice(
                             symbol.Name,
@@ -5282,6 +5337,7 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
                         if (decision.Accept)
                         {
                             symbol.Last = last;
+                            _liveLastAcceptedAt[symbol.Name] = DateTimeOffset.UtcNow;
                             RecordIntradayTick(symbol.Name, last, symbol.TodayOpen);
                         }
                         else
@@ -5487,8 +5543,196 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
         }
     }
 
+    private bool IsStreamOwningLast(string name) =>
+        _streamTickAt.TryGetValue(name, out var at) && DateTimeOffset.UtcNow - at < StreamTickOwnsLastFor
+        && !_streamDrift.IsDistrusted(name, DateTimeOffset.UtcNow);
+
+    /// <summary>True when a fresh stream tick should win over this REST quote; false once the stream is judged stale.</summary>
+    private bool StreamBlocksRest(LiveSymbol symbol, decimal restLast)
+    {
+        if (!IsStreamOwningLast(symbol.Name))
+        {
+            return false;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (!_streamDrift.ObserveRestWhileStreamOwns(symbol.Name, symbol.Last, restLast, now))
+        {
+            return true;
+        }
+
+        if (!_streamDriftLogAt.TryGetValue(symbol.Name, out var loggedAt) || now - loggedAt > TimeSpan.FromMinutes(5))
+        {
+            _streamDriftLogAt[symbol.Name] = now;
+            _log.LogWarning(
+                "Stream price for {Name} looks stale ({Stream} vs broker REST {Rest}); using REST for {Seconds}s.",
+                symbol.Name,
+                symbol.Last,
+                restLast,
+                StreamDriftGuard.DistrustFor.TotalSeconds);
+        }
+
+        return false;
+    }
+
+    private bool TryGetStoredTodaySession(string name, DateOnly today, out StoredSessionSnapshot snapshot)
+    {
+        snapshot = null!;
+        return _storedSessionDate == today
+            && NseCashSession.IsTradingDay(today)
+            && !CommodityUniverse.IsCommodity(name)
+            && _storedSession.TryGetValue(name, out snapshot!)
+            && snapshot.Open > 0;
+    }
+
+    private async Task StoredSessionLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(StoredSessionRefreshEvery, ct);
+                var zonesReset = await RefreshStoredSessionAsync(ct);
+                if (zonesReset > 0 && MarketDataReady)
+                {
+                    await RunZoneConsistencyPassAsync(fullPass: false, ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _log.LogDebug(ex, "Stored session refresh failed.");
+            }
+        }
+    }
+
+    /// <returns>Number of symbols whose verified zones were built on a wrong today-open and need a rebuild.</returns>
+    private async Task<int> RefreshStoredSessionAsync(CancellationToken ct)
+    {
+        if (_candleStore is null)
+        {
+            return 0;
+        }
+
+        var sessionDate = NseCashSession.LastTradedSessionDate();
+        var snapshots = await _candleStore.ReadSessionSnapshotsAsync(sessionDate, ct);
+        if (snapshots.Count == 0)
+        {
+            return 0;
+        }
+
+        int priced;
+        int zonesReset;
+        lock (_gate)
+        {
+            _storedSession = snapshots;
+            _storedSessionDate = sessionDate;
+            (priced, zonesReset) = ApplyStoredSessionSnapshotsLocked();
+            if (priced > 0 || zonesReset > 0)
+            {
+                _updatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+
+        if (priced > 0 || zonesReset > 0)
+        {
+            _log.LogInformation(
+                "Stored session {Date}: priced {Priced} symbols from candles, corrected today-open for {ZonesReset} zone sets.",
+                sessionDate,
+                priced,
+                zonesReset);
+        }
+
+        return zonesReset;
+    }
+
+    private (int Priced, int ZonesReset) ApplyStoredSessionSnapshotsLocked()
+    {
+        var today = TodayIst();
+        var sessionIsToday = _storedSessionDate == today && NseCashSession.IsTradingDay(today);
+        var offSession = !NseCashSession.IsLiveIntradayWindowNow();
+        var priced = 0;
+        var zonesReset = 0;
+        foreach (var symbol in _symbols)
+        {
+            if (CommodityUniverse.IsCommodity(symbol.Name)
+                || !_storedSession.TryGetValue(symbol.Name, out var snap)
+                || snap.Close <= 0)
+            {
+                continue;
+            }
+
+            if (!IndexUniverse.IsIndex(symbol.Name) && !IsStreamOwningLast(symbol.Name))
+            {
+                var unpriced = LooksLikeUnpricedSeed(symbol);
+                var liveSinceLastBar = _liveLastAcceptedAt.TryGetValue(symbol.Name, out var liveAt)
+                    && liveAt >= snap.LastBarUtc;
+                if (unpriced || (offSession && !liveSinceLastBar))
+                {
+                    if (symbol.Last != snap.Close)
+                    {
+                        symbol.Last = snap.Close;
+                        priced++;
+                    }
+
+                    if (symbol.DataTimestamp is null || symbol.DataTimestamp < snap.LastBarUtc)
+                    {
+                        symbol.DataTimestamp = snap.LastBarUtc;
+                    }
+                }
+
+                var previousClose = sessionIsToday ? snap.PreviousClose : snap.Close;
+                if (previousClose > 0
+                    && (symbol.PreviousClose <= 0
+                        || Math.Abs(symbol.PreviousClose - previousClose) / previousClose > 0.12m))
+                {
+                    symbol.PreviousClose = previousClose;
+                }
+
+                if (sessionIsToday
+                    && snap.Open > 0
+                    && !symbol.ZonesVerified
+                    && (symbol.TodayOpen <= 0 || Math.Abs(symbol.TodayOpen - snap.Open) / snap.Open > 0.12m))
+                {
+                    symbol.TodayOpen = snap.Open;
+                }
+            }
+
+            if (sessionIsToday
+                && snap.Open > 0
+                && symbol.ZonesVerified
+                && symbol.VerifiedTradeDate == today
+                && symbol.TodayOpen > 0
+                && Math.Abs(symbol.TodayOpen - snap.Open) / snap.Open > 0.01m
+                && !(_zoneOpenCorrectedOn.TryGetValue(symbol.Name, out var correctedOn) && correctedOn == today))
+            {
+                _log.LogInformation(
+                    "Zone today-open for {Symbol} was {Wrong}; session candles opened at {Open}. Rebuilding zones.",
+                    symbol.Name,
+                    symbol.TodayOpen,
+                    snap.Open);
+                symbol.TodayOpen = snap.Open;
+                symbol.HistoryLoaded = false;
+                symbol.ZonesVerified = false;
+                symbol.ZoneFailReason = "today-open-corrected";
+                _zoneOpenCorrectedOn[symbol.Name] = today;
+                zonesReset++;
+            }
+        }
+
+        return (priced, zonesReset);
+    }
+
     private bool ApplyBrokerLast(LiveSymbol symbol, decimal last)
     {
+        if (StreamBlocksRest(symbol, last))
+        {
+            return false;
+        }
+
         var decision = BrokerQuoteGate.EvaluateLastPrice(
             symbol.Name,
             last,
@@ -5503,6 +5747,7 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
 
         symbol.Last = last;
         symbol.DataTimestamp = DateTimeOffset.UtcNow;
+        _liveLastAcceptedAt[symbol.Name] = DateTimeOffset.UtcNow;
         RepairCorruptIndexTodayOpen(symbol);
         RecordIntradayTick(symbol.Name, last, symbol.TodayOpen);
         return true;
@@ -5613,9 +5858,10 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
             symbol.Last,
             symbol.TodayOpen,
             symbol.PreviousClose);
-        if (lastDecision.Accept)
+        if (lastDecision.Accept && !StreamBlocksRest(symbol, q.Last))
         {
             symbol.Last = q.Last;
+            _liveLastAcceptedAt[symbol.Name] = DateTimeOffset.UtcNow;
             RepairCorruptIndexTodayOpen(symbol);
             RecordIntradayTick(symbol.Name, q.Last, q.Open > 0 ? q.Open : symbol.TodayOpen);
 
@@ -5851,6 +6097,7 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
 
         decimal todayOpen;
         decimal? calendarTodayBarOpen;
+        decimal? storedTodayOpen = null;
         lock (_gate)
         {
             var todayBar = scaled.LastOrDefault(c =>
@@ -5861,12 +6108,20 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
                 symbol.TodayOpen = todayBar.Open;
             }
 
+            var hasStoredToday = TryGetStoredTodaySession(symbol.Name, today, out var storedToday);
+            if (calendarTodayBarOpen is null && hasStoredToday)
+            {
+                storedTodayOpen = storedToday.Open;
+                calendarTodayBarOpen = storedToday.Open;
+                symbol.TodayOpen = storedToday.Open;
+            }
+
             if (BoardQuoteVerification.IsCatalogPlaceholderPrice(ToQuoteFields(symbol)))
             {
-                var yesterdayClose = completed[^1].Close;
-                if (yesterdayClose > 0)
+                var fallbackLast = hasStoredToday ? storedToday.Close : completed[^1].Close;
+                if (fallbackLast > 0)
                 {
-                    symbol.Last = yesterdayClose;
+                    symbol.Last = fallbackLast;
                 }
 
                 if (symbol.TodayOpen <= 101m && todayBar is not null && todayBar.Close > 0)
@@ -5885,7 +6140,7 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
             todayOpen,
             calendarTodayBarOpen);
         var yesterday = completed[^1];
-        resolvedOpen = RepairIndexTodayOpenIfCorrupt(
+        resolvedOpen = storedTodayOpen ?? RepairIndexTodayOpenIfCorrupt(
             symbol,
             resolvedOpen,
             new DayCandle(default, yesterday.Open, yesterday.High, yesterday.Low, yesterday.Close));

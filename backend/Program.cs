@@ -186,6 +186,7 @@ builder.Services.AddSingleton<BrokerConnectionManager>();
 
 
 builder.Services.AddSingleton<EquitySymbolCatalog>();
+builder.Services.AddSingleton<TradeWithBeast.Services.MarketData.EquityInstrumentTokenStore>();
 builder.Services.AddSingleton<TradeWithBeast.Services.MarketData.NseEquityInstrumentTokenResolver>();
 
 builder.Services.AddSingleton<ZoneOhlcArchiveStore>();
@@ -319,6 +320,7 @@ builder.Services.AddSingleton<ZoneBoardBrokerOptionPremiumService>();
 
 
 builder.Services.AddSingleton<TenAmSessionTracker>();
+builder.Services.AddSingleton<StrategyChartCache>();
 
 builder.Services.AddSingleton<GapSessionTracker>();
 

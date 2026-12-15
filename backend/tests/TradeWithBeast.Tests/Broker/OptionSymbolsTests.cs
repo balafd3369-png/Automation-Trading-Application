@@ -34,6 +34,7 @@ public sealed class OptionSymbolsTests
     [InlineData("SENSEX", 2026, 12, 12, 2026, 12, 17)]
     [InlineData("BANKNIFTY", 2026, 12, 12, 2026, 12, 29)]
     [InlineData("FINNIFTY", 2026, 11, 25, 2026, 12, 29)]
+    [InlineData("RELIANCE", 2026, 12, 14, 2026, 12, 29)]
     public void NextOptionExpiryOnOrAfter_follows_exchange_calendar(
         string underlying, int y, int m, int d, int ey, int em, int ed)
     {

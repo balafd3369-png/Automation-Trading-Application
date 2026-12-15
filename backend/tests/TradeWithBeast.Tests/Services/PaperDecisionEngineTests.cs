@@ -210,6 +210,8 @@ public sealed class PaperDecisionEngineTests
     [InlineData("FINNIFTY", 29)]
     [InlineData("BANKNIFTY", 29)]
     [InlineData("SENSEX", 17)]
+    [InlineData("RELIANCE", 29)]
+    [InlineData("ICICIBANK", 29)]
     public void Resolves_exchange_specific_weekly_expiry(string underlying, int expectedDay)
     {
         var now = IstTime(2026, 9, 15, 17, 0);

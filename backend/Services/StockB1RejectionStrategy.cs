@@ -6,7 +6,8 @@ namespace TradeWithBeast.Services;
 /// <summary>B1 touch-and-reject toward S2 — indices only (PE options), same universe as zone board.</summary>
 public sealed class StockB1RejectionStrategy(
     ZoneSessionTracker sessions,
-    MockMarketService market) : IPaperStrategy
+    MockMarketService market,
+    StrategyChartCache charts) : IPaperStrategy
 {
     private readonly object _cacheGate = new();
     private readonly Dictionary<string, (DateOnly Day, ZoneRejectionBacktestResult Result)> _backtests = new(StringComparer.OrdinalIgnoreCase);
@@ -95,27 +96,25 @@ public sealed class StockB1RejectionStrategy(
             }
         }
 
+        var chart = charts.Get(symbol, "15minute");
+        if (chart is null)
+        {
+            return new(symbol, ZoneRejectionPattern.B1RejectionToS2, 0, 0, 0, 0, 0, 0);
+        }
+
         ZoneRejectionBacktestResult result;
         try
         {
-            var chart = market.ChartAsync(symbol, "15minute", CancellationToken.None).GetAwaiter().GetResult();
-            if (chart is null)
-            {
-                result = new(symbol, ZoneRejectionPattern.B1RejectionToS2, 0, 0, 0, 0, 0, 0);
-            }
-            else
-            {
-                var board = ZoneBoardPattern.BacktestB1RejectionShort(symbol, chart.Candles);
-                result = new(
-                    board.Symbol,
-                    board.Pattern,
-                    board.Samples,
-                    board.Wins,
-                    board.Losses,
-                    board.WinRatePercent,
-                    board.AvgRewardPoints,
-                    board.AvgRiskPoints);
-            }
+            var board = ZoneBoardPattern.BacktestB1RejectionShort(symbol, chart.Candles);
+            result = new(
+                board.Symbol,
+                board.Pattern,
+                board.Samples,
+                board.Wins,
+                board.Losses,
+                board.WinRatePercent,
+                board.AvgRewardPoints,
+                board.AvgRiskPoints);
         }
         catch
         {

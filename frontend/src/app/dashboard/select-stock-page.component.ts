@@ -8,7 +8,7 @@ import {
   inject,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { Subscription, catchError, forkJoin, interval, of, startWith, switchMap } from 'rxjs';
+import { Observable, Subscription, catchError, forkJoin, interval, of, startWith, switchMap } from 'rxjs';
 import { stashMarketSymbolPick } from '../core/app-navigation.util';
 import { GAP_PLAYBOOK_ROLLOUT } from '../core/gap-strategy.util';
 import { BoardService } from '../core/board.service';
@@ -131,8 +131,9 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
     this.poll = interval(12_000)
       .pipe(
         startWith(0),
+        // A failed request must not end the poll; keep the last data and recover on the next tick.
         switchMap(() =>
-          this.viewMode === 'analyzer'
+          ((this.viewMode === 'analyzer'
             ? forkJoin({
                 analyzer: this.board.zoneAnalyzer(),
                 reversal: this.board.reversalScan(),
@@ -142,11 +143,23 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
             : forkJoin({
                 zones: this.board.openVsZones(),
                 analyzer: this.board.zoneAnalyzer().pipe(catchError(() => of(null))),
-              }),
+              })) as Observable<object>
+          ).pipe(catchError(() => of(null))),
         ),
       )
       .subscribe({
         next: (payload) => {
+          if (!payload) {
+            const hasData = this.viewMode === 'analyzer' ? !!this.analyzer : !!this.data;
+            if (!hasData) {
+              this.error =
+                this.viewMode === 'analyzer'
+                  ? 'Analyzer unavailable — retrying…'
+                  : 'Could not load open vs zones — retrying…';
+            }
+            this.cdr.markForCheck();
+            return;
+          }
           if (this.viewMode === 'analyzer') {
             const bundle = payload as {
               analyzer: ZoneStockAnalyzerResponse;
@@ -180,13 +193,6 @@ export class SelectStockPageComponent implements OnInit, OnDestroy {
             this.ensureScreenerSelection();
           }
           this.error = '';
-          this.cdr.markForCheck();
-        },
-        error: () => {
-          this.error =
-            this.viewMode === 'analyzer'
-              ? 'Analyzer unavailable — restart backend (needs /api/board/zone-analyzer).'
-              : 'Could not load open vs zones. Is the backend running?';
           this.cdr.markForCheck();
         },
       });

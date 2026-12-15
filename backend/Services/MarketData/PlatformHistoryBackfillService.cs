@@ -108,6 +108,22 @@ public sealed class PlatformHistoryBackfillService
                 tryToken);
         }
 
+        // m.Stock historical omits the in-progress session; today's bars only come from the intraday endpoint.
+        if (NseCashSession.IsTradingDay(DateOnly.FromDateTime(nowIst.Date))
+            && nowIst.TimeOfDay >= new TimeSpan(9, 15, 0))
+        {
+            var today = await LoadTodayIntradayAsync(symbol, exchange, tokenCandidates, brokerInterval, nowIst, cancellationToken);
+            if (today.Count > 0)
+            {
+                candles = candles
+                    .Concat(today)
+                    .GroupBy(c => c.Time.ToUnixTimeSeconds())
+                    .Select(g => g.Last())
+                    .OrderBy(c => c.Time)
+                    .ToList();
+            }
+        }
+
         if (candles.Count == 0)
         {
             return new PlatformHistoryBackfillResult(symbol, interval, 0, 0, 0, false,
@@ -173,6 +189,46 @@ public sealed class PlatformHistoryBackfillService
             syntheticRemoved,
             true,
             null);
+    }
+
+    private async Task<IReadOnlyList<DayCandle>> LoadTodayIntradayAsync(
+        string symbol,
+        string exchange,
+        IReadOnlyList<int> tokenCandidates,
+        string brokerInterval,
+        DateTimeOffset nowIst,
+        CancellationToken cancellationToken)
+    {
+        var todayIst = nowIst.Date;
+        foreach (var token in tokenCandidates)
+        {
+            IReadOnlyList<DayCandle> raw;
+            try
+            {
+                raw = await _broker.GetIntradayCandlesAsync(exchange, token, brokerInterval, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogWarning(ex, "Platform intraday backfill {Symbol} token {Token} failed.", symbol, token);
+                continue;
+            }
+
+            var today = raw
+                .Where(c => TimeZoneInfo.ConvertTime(c.Time, IndiaStandardTime.Zone).Date == todayIst)
+                .ToList();
+            if (today.Count > 0)
+            {
+                _log.LogInformation(
+                    "Platform intraday backfill {Symbol} {Interval} loaded {Bars} today bars with token {Token}",
+                    symbol,
+                    brokerInterval,
+                    today.Count,
+                    token);
+                return today;
+            }
+        }
+
+        return [];
     }
 
     public static string NormalizeInterval(string interval) => interval switch

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TradeWithBeast.Broker;
 using TradeWithBeast.Configuration;
+using TradeWithBeast.Services;
 
 namespace TradeWithBeast.Services.MarketData;
 
@@ -102,6 +103,8 @@ public sealed class SessionDataRecoveryService : BackgroundService
         // startup-style recovery so missed sessions are healed the moment a session arrives.
         var lastPostMarketSeal = DateOnly.MinValue;
         var lastSeenSignalVersion = _sessionSignal.Version;
+        var lastIntraSessionPass = DateTimeOffset.MinValue;
+        var gapRepairedThrough = DateTimeOffset.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -139,14 +142,27 @@ public sealed class SessionDataRecoveryService : BackgroundService
                     await RunRepairPassAsync(sessionDatesToCheck: [todayIst], "post-market-seal", stoppingToken);
                     lastPostMarketSeal = todayIst;
                 }
+                // Stream-gap repair: worker bars spanning a restart/reconnect are partial even though the
+                // bar count looks complete, so re-fetch today from broker history once those buckets close.
+                else if (TryGetPendingStreamGap(nowIst.DateTime, todayIst, gapRepairedThrough, out var gapUtc))
+                {
+                    _log.LogInformation(
+                        "[RECOVERY] Live stream gap at {Gap:HH:mm:ss} IST — refreshing today's bars from broker history.",
+                        TimeZoneInfo.ConvertTime(gapUtc, IndiaStandardTime.Zone));
+                    await RunRepairPassAsync(sessionDatesToCheck: [todayIst], "stream-gap", stoppingToken, forceToday: true);
+                    gapRepairedThrough = gapUtc;
+                    lastIntraSessionPass = DateTimeOffset.UtcNow;
+                }
                 // Intra-session repair: every N minutes while market is open.
-                else if (NseCashSession.IsLiveIntradayWindowNow())
+                else if (NseCashSession.IsLiveIntradayWindowNow()
+                         && DateTimeOffset.UtcNow - lastIntraSessionPass >= TimeSpan.FromMinutes(IntraSessionRepairMinutes))
                 {
                     _log.LogDebug("[RECOVERY] Intra-session gap repair pass starting.");
                     await RunRepairPassAsync(sessionDatesToCheck: [todayIst], "intra-session", stoppingToken);
+                    lastIntraSessionPass = DateTimeOffset.UtcNow;
                 }
 
-                await Task.Delay(TimeSpan.FromMinutes(IntraSessionRepairMinutes), stoppingToken);
+                await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -218,7 +234,8 @@ public sealed class SessionDataRecoveryService : BackgroundService
     private async Task RunRepairPassAsync(
         IReadOnlyList<DateOnly> sessionDatesToCheck,
         string passLabel,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool forceToday = false)
     {
         if (!_broker.HasSession)
         {
@@ -246,7 +263,7 @@ public sealed class SessionDataRecoveryService : BackgroundService
                 try
                 {
                     var repairs = await RepairSymbolIntervalAsync(
-                        symbol, interval, fromDate, toDate, sessionDatesToCheck, passLabel, ct);
+                        symbol, interval, fromDate, toDate, sessionDatesToCheck, passLabel, ct, forceToday);
                     totalRepairs  += repairs.Repaired;
                     totalSkipped  += repairs.Skipped;
                     totalComplete += repairs.AlreadyComplete;
@@ -282,8 +299,11 @@ public sealed class SessionDataRecoveryService : BackgroundService
         DateOnly toDate,
         IReadOnlyList<DateOnly> sessionDatesToCheck,
         string passLabel,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool forceToday = false)
     {
+        var todayIst = DateOnly.FromDateTime(NseCashSession.IstNow().Date);
+
         // Pull actual bar counts from Timescale for the entire date range in one query.
         var actualCounts = await _store.GetSessionBarCountsAsync(symbol, interval, fromDate, toDate, ct);
 
@@ -309,7 +329,7 @@ public sealed class SessionDataRecoveryService : BackgroundService
 
             var pct = expected > 0 ? 100m * actual / expected : 0m;
 
-            if (pct >= RepairThresholdPercent)
+            if (pct >= RepairThresholdPercent && !(forceToday && sessionDate == todayIst))
             {
                 complete++;
                 _log.LogDebug(
@@ -324,8 +344,6 @@ public sealed class SessionDataRecoveryService : BackgroundService
                 passLabel, symbol, interval, sessionDate, actual, expected, pct);
 
             // Compute lookback that covers exactly this session date.
-            var nowIst       = NseCashSession.IstNow();
-            var todayIst     = DateOnly.FromDateTime(nowIst.Date);
             var daysBack     = Math.Max(2, (int)(todayIst.DayNumber - sessionDate.DayNumber) + 2);
             // Cap at 30; for very old sessions the user should run a manual deep backfill.
             daysBack = Math.Min(daysBack, 30);
@@ -358,6 +376,39 @@ public sealed class SessionDataRecoveryService : BackgroundService
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    private static bool TryGetPendingStreamGap(
+        DateTime nowIst,
+        DateOnly todayIst,
+        DateTimeOffset gapRepairedThrough,
+        out DateTimeOffset gapUtc)
+    {
+        gapUtc = StreamCoverageTracker.LastGapUtc;
+        var gapIst = TimeZoneInfo.ConvertTime(gapUtc, IndiaStandardTime.Zone).DateTime;
+        return IsStreamGapRepairDue(gapIst, nowIst, todayIst, gapUtc > gapRepairedThrough);
+    }
+
+    /// <summary>
+    /// A gap needs a forced refresh when it fell inside today's cash session and the 15-minute bucket containing it
+    /// (the widest repaired interval) has closed, plus a minute for the broker to publish that bar.
+    /// </summary>
+    internal static bool IsStreamGapRepairDue(DateTime gapIst, DateTime nowIst, DateOnly todayIst, bool notYetRepaired)
+    {
+        if (!notYetRepaired || !NseCashSession.IsTradingDay(todayIst) || DateOnly.FromDateTime(gapIst) != todayIst)
+        {
+            return false;
+        }
+
+        var sessionOpen = gapIst.Date.AddHours(9).AddMinutes(15);
+        var sessionClose = gapIst.Date.AddHours(15).AddMinutes(30);
+        if (gapIst <= sessionOpen || gapIst >= sessionClose)
+        {
+            return false;
+        }
+
+        var bucketStart = gapIst.Date.AddMinutes(Math.Floor(gapIst.TimeOfDay.TotalMinutes / 15) * 15);
+        return nowIst >= bucketStart.AddMinutes(16);
+    }
 
     /// <summary>
     /// All symbols whose intraday candles are stored in Timescale and therefore need gap repair.
