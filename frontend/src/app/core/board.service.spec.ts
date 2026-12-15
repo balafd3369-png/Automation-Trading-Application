@@ -79,6 +79,47 @@ describe('BoardService', () => {
     expect(chart.candles[0].close).toBe(23300);
   });
 
+  it('loads historical zones for the selected trade date', async () => {
+    const zonesPromise = firstValueFrom(service.historicalZones('NIFTY', '2026-12-14'));
+    const req = httpMock.expectOne(
+      (request) =>
+        request.url === '/api/board/historical-zones/NIFTY' &&
+        request.params.get('date') === '2026-12-14',
+    );
+    expect(req.request.method).toBe('GET');
+    req.flush({
+      name: 'NIFTY',
+      tradeDate: '2026-12-14',
+      todayOpen: 25989.15,
+      previousTradeDate: '2026-12-11',
+      twoDaysAgoTradeDate: '2026-12-10',
+      b2: 25981.03,
+      b1: 25971.53,
+      s: 25830.98,
+      s1: 25769.53,
+      s2: 25627.18,
+      source: 'timescale',
+    });
+
+    const zones = await zonesPromise;
+    expect(zones.tradeDate).toBe('2026-12-14');
+    expect(zones.b1).toBe(25971.53);
+  });
+
+  it('URL-encodes stock symbols in historical-zone requests', () => {
+    service.historicalZones('M&M', '2026-12-14').subscribe();
+    const req = httpMock.expectOne(
+      (request) =>
+        request.url === '/api/board/historical-zones/M%26M' &&
+        request.params.get('date') === '2026-12-14',
+    );
+    req.flush({
+      name: 'M&M', tradeDate: '2026-12-14', todayOpen: 1,
+      previousTradeDate: '2026-12-11', twoDaysAgoTradeDate: '2026-12-10',
+      b2: 1, b1: 1, s: 1, s1: 1, s2: 1, source: 'timescale',
+    });
+  });
+
   it('loads one-month trade history', async () => {
     const historyPromise = firstValueFrom(service.tradeHistory('1m'));
     const req = httpMock.expectOne(

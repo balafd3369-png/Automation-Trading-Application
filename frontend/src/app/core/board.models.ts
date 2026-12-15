@@ -103,6 +103,20 @@ export interface ChartResponse {
   historyBefore?: ChartHistoryBeforeMeta | null;
 }
 
+export interface HistoricalZoneResponse {
+  name: string;
+  tradeDate: string;
+  todayOpen: number;
+  previousTradeDate: string;
+  twoDaysAgoTradeDate: string;
+  b2: number;
+  b1: number;
+  s: number;
+  s1: number;
+  s2: number;
+  source: string;
+}
+
 export interface OptionMarketQuote {
   strike: number;
   side: 'CE' | 'PE';

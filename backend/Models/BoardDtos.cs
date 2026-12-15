@@ -55,6 +55,19 @@ public sealed record ChartResponse(
     decimal S2,
     ChartSource ChartSource = ChartSource.Synthetic);
 
+public sealed record HistoricalZoneResponse(
+    string Name,
+    DateOnly TradeDate,
+    decimal TodayOpen,
+    DateOnly PreviousTradeDate,
+    DateOnly TwoDaysAgoTradeDate,
+    decimal B2,
+    decimal B1,
+    decimal S,
+    decimal S1,
+    decimal S2,
+    string Source);
+
 public sealed record OptionChartResponse(
     string Name,
     string TradingSymbol,

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Build and (re)start the app from the latest main. Run on the server after setup-server.sh:
+# Build and (re)start the app from the deployment branch. Run on the server after setup-server.sh:
 #   sudo bash /opt/tradewithbeast/deploy/aws/deploy.sh
-# Re-run any time to ship a new version of main. Data in /var/lib/tradewithbeast is kept.
+# Re-run any time to ship a new version. Data in /var/lib/tradewithbeast is kept.
 set -euo pipefail
 
+DEPLOY_BRANCH="${TWB_DEPLOY_BRANCH:-feature/market-data-platform-aws}"
 REPO_DIR="${TWB_REPO_DIR:-/opt/tradewithbeast}"
 DATA_ROOT="/var/lib/tradewithbeast"
 ENV_FILE="/etc/tradewithbeast/environment"
@@ -22,9 +23,9 @@ if grep -q 'REPLACE_ME' "$ENV_FILE"; then
   exit 1
 fi
 
-echo "==> Updating code to origin/main"
-git -C "$REPO_DIR" fetch --quiet origin main
-git -C "$REPO_DIR" reset --hard --quiet origin/main
+echo "==> Updating code to origin/$DEPLOY_BRANCH"
+git -C "$REPO_DIR" fetch --quiet origin "$DEPLOY_BRANCH"
+git -C "$REPO_DIR" reset --hard --quiet "origin/$DEPLOY_BRANCH"
 echo "    $(git -C "$REPO_DIR" log -1 --format='%h %s')"
 
 echo "==> Building backend image"

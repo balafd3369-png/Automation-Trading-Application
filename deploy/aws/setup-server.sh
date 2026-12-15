@@ -8,6 +8,7 @@
 set -euo pipefail
 
 REPO_URL="${TWB_REPO_URL:-https://github.com/balafd3369-png/Automation-Trading-Application.git}"
+DEPLOY_BRANCH="${TWB_DEPLOY_BRANCH:-feature/market-data-platform-aws}"
 REPO_DIR="${TWB_REPO_DIR:-/opt/tradewithbeast}"
 DATA_ROOT="/var/lib/tradewithbeast"
 ENV_DIR="/etc/tradewithbeast"
@@ -57,10 +58,10 @@ mkdir -p "$DATA_ROOT/backups" "$DATA_ROOT/mstock-session"
 
 echo "==> Fetching code into $REPO_DIR"
 if [[ -d "$REPO_DIR/.git" ]]; then
-  git -C "$REPO_DIR" fetch --quiet origin main
-  git -C "$REPO_DIR" reset --hard --quiet origin/main
+  git -C "$REPO_DIR" fetch --quiet origin "$DEPLOY_BRANCH"
+  git -C "$REPO_DIR" reset --hard --quiet "origin/$DEPLOY_BRANCH"
 else
-  git clone --quiet --branch main "$REPO_URL" "$REPO_DIR"
+  git clone --quiet --branch "$DEPLOY_BRANCH" "$REPO_URL" "$REPO_DIR"
 fi
 
 mkdir -p "$ENV_DIR"

@@ -44,6 +44,7 @@ import {
   ChartBar,
   ChartLiveUpdate,
   ChartResponse,
+  HistoricalZoneResponse,
   LiveExecutionEvent,
   LiveExecutionSnapshot,
   LiveOrder,
@@ -188,7 +189,6 @@ import {
   brokerOtpSendSucceeded,
   preserveBrokerOtpEntry,
   symbolHasVerifiedQuote,
-  symbolHasVerifiedZones,
   symbolIsTradeReady,
   symbolBoardPriceReady,
   symbolPressureRailEligible,
@@ -198,6 +198,11 @@ import {
   normalizeCatalogStrategyId,
   tradeMatchesCatalogStrategy,
 } from './core/trading-ui.util';
+import {
+  historicalSessionLogicalRange,
+  isHistoricalZoneResponseCurrent,
+  resolveChartZoneLevels,
+} from './core/chart-historical-zone.pipeline';
 import { formatInstrumentTypeDisplay } from './core/instrument-type.util';
 import {
   quoteQualityCssClass,
@@ -444,6 +449,10 @@ export class AppComponent implements OnInit, AfterViewInit {
   /** full = standard chart; max = minimal chrome, largest chart */
   chartViewMode: 'full' | 'max' = 'full';
   chartRefreshPending = false;
+  historicalZoneDate = '';
+  historicalZone?: HistoricalZoneResponse;
+  historicalZoneBusy = false;
+  historicalZoneError = '';
   /** True while full-history API is in flight but candles are already on screen. */
   chartFullHistoryPending = false;
   /** Chart was painted from browser/memory cache before the latest network refresh finished. */
@@ -4960,6 +4969,102 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.bumpView();
   }
 
+  onHistoricalZoneDateChange(event: Event): void {
+    const date = (event.target as HTMLInputElement).value;
+    this.historicalZoneDate = date;
+    this.historicalZone = undefined;
+    this.historicalZoneError = '';
+    if (!date) {
+      if (this.lastChart) {
+        this.updateZonePriceLines(this.chartZoneLevels(this.lastChart));
+        this.applyChartTimeScaleViewport(this.lastChart.candles.length, this.lastChart.name);
+      }
+      this.bumpView();
+      return;
+    }
+
+    this.loadHistoricalZones();
+  }
+
+  clearHistoricalZones(): void {
+    this.historicalZoneDate = '';
+    this.historicalZone = undefined;
+    this.historicalZoneError = '';
+    if (this.lastChart) {
+      this.updateZonePriceLines(this.chartZoneLevels(this.lastChart));
+      this.applyChartTimeScaleViewport(this.lastChart.candles.length, this.lastChart.name);
+    }
+    this.bumpView();
+  }
+
+  private loadHistoricalZones(): void {
+    const date = this.historicalZoneDate;
+    const symbol = this.selectedName;
+    if (!date || this.marketKind === 'options') {
+      return;
+    }
+
+    this.historicalZoneBusy = true;
+    this.historicalZoneError = '';
+    this.board
+      .historicalZones(symbol, date)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.historicalZoneBusy = false;
+          this.bumpView();
+        }),
+      )
+      .subscribe({
+        next: (zones) => {
+          if (!isHistoricalZoneResponseCurrent(
+            this.historicalZoneDate, this.selectedName, date, symbol,
+          )) {
+            return;
+          }
+          if (
+            this.lastChart?.candles.length &&
+            historicalSessionLogicalRange(this.lastChart.candles, date) === null
+          ) {
+            this.historicalZone = undefined;
+            this.historicalZoneError =
+              `Zones exist for ${date}, but that session is not in the loaded chart history.`;
+            this.bumpView();
+            return;
+          }
+          this.historicalZone = zones;
+          if (this.lastChart) {
+            this.updateZonePriceLines(zones);
+            this.focusChartOnTradeDate(date);
+          }
+          this.bumpView();
+        },
+        error: (err: HttpErrorResponse) => {
+          if (!isHistoricalZoneResponseCurrent(
+            this.historicalZoneDate, this.selectedName, date, symbol,
+          )) {
+            return;
+          }
+          const body = err.error as { message?: string } | null;
+          this.historicalZone = undefined;
+          this.historicalZoneError =
+            body?.message ?? 'Historical zones are unavailable for this date.';
+          this.bumpView();
+        },
+      });
+  }
+
+  private focusChartOnTradeDate(tradeDate: string): void {
+    if (!this.tvChart || !this.lastChart?.candles.length) {
+      return;
+    }
+    const range = historicalSessionLogicalRange(this.lastChart.candles, tradeDate);
+    if (!range) {
+      return;
+    }
+    this.tvChart.timeScale().setVisibleLogicalRange(range);
+  }
+
   chartDataRangeLabel(): string {
     const candles = this.lastChart?.candles;
     if (!candles?.length) {
@@ -5280,6 +5385,10 @@ export class AppComponent implements OnInit, AfterViewInit {
       this.persistNavigationHash();
     }
     this.scheduleChartLoad(true);
+    if (this.historicalZoneDate) {
+      this.historicalZone = undefined;
+      this.loadHistoricalZones();
+    }
     this.bumpView();
   }
 
@@ -6902,18 +7011,12 @@ export class AppComponent implements OnInit, AfterViewInit {
   /** Board row is the source of truth for B1/B2/S/S1/S2 (same formula as chips). */
   private chartZoneLevels(data: ChartResponse): Pick<ChartResponse, 'b2' | 'b1' | 's' | 's1' | 's2'> {
     const row = this.selected?.name === data.name ? this.selected : this.indexRow(data.name);
-    if (!row || !symbolHasVerifiedZones(row)) {
-      return { b2: 0, b1: 0, s: 0, s1: 0, s2: 0 };
-    }
-    const fromRow =
-      row.b1 > 0 && row.b2 > 0 && row.s1 > 0 && row.s2 > 0
-        ? { b2: row.b2, b1: row.b1, s: row.s, s1: row.s1, s2: row.s2 }
-        : null;
-    const fromChart =
-      data.b1 > 0 && data.b2 > 0 && data.s1 > 0 && data.s2 > 0
-        ? { b2: data.b2, b1: data.b1, s: data.s, s1: data.s1, s2: data.s2 }
-        : null;
-    return fromRow ?? fromChart ?? { b2: 0, b1: 0, s: 0, s1: 0, s2: 0 };
+    return resolveChartZoneLevels(
+      data,
+      row,
+      this.historicalZoneDate,
+      this.historicalZone,
+    );
   }
 
   private updateZonePriceLines(zones: Pick<ChartResponse, 'b2' | 'b1' | 's' | 's1' | 's2'>): void {
@@ -7251,6 +7354,9 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.loadDrawings();
     this.renderDrawings();
     this.applyChartTimeScaleViewport(candles.length, data.name);
+    if (this.historicalZoneDate && this.historicalZone?.name === data.name) {
+      this.focusChartOnTradeDate(this.historicalZoneDate);
+    }
     requestAnimationFrame(() => {
       requestAnimationFrame(() => this.syncChartHostSize(true));
     });

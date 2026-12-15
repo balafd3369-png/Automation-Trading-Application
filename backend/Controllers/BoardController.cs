@@ -14,6 +14,8 @@ public sealed class BoardController : ControllerBase
 {
     private readonly MockMarketService _market;
     private readonly IChartHistoryProvider _chartHistory;
+    private readonly ICandleStore _candleStore;
+    private readonly EquitySymbolCatalog _symbolCatalog;
     private readonly ZoneStockAnalyzerService _zoneAnalyzer;
     private readonly ZoneAnalyzerDetailService _zoneDetail;
     private readonly GapAnalyzerService _gapAnalyzer;
@@ -27,7 +29,9 @@ public sealed class BoardController : ControllerBase
         GapAnalyzerService gapAnalyzer,
         TrapFallFormationService trapFall,
         ILogger<BoardController> log,
-        IChartHistoryProvider chartHistory)
+        IChartHistoryProvider chartHistory,
+        ICandleStore candleStore,
+        EquitySymbolCatalog symbolCatalog)
     {
         _market = market;
         _zoneAnalyzer = zoneAnalyzer;
@@ -36,6 +40,8 @@ public sealed class BoardController : ControllerBase
         _trapFall = trapFall;
         _log = log;
         _chartHistory = chartHistory;
+        _candleStore = candleStore;
+        _symbolCatalog = symbolCatalog;
     }
 
     [HttpGet("board")]
@@ -131,6 +137,44 @@ public sealed class BoardController : ControllerBase
         ChartRequestAudit.LogGetChart(_log, requestId, name, interval, depth, StatusCodes.Status200OK, sw.ElapsedMilliseconds, chart);
         ChartHttpCacheHeaders.Apply(Response, loadDepth, chart);
         return Ok(chart);
+    }
+
+    /// <summary>Zone lines that were valid for one historical IST trading session.</summary>
+    [HttpGet("board/historical-zones/{name}")]
+    public async Task<IActionResult> GetHistoricalZones(
+        string name,
+        [FromQuery] string date,
+        CancellationToken ct = default)
+    {
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var tradeDate))
+        {
+            return BadRequest(new { message = "date must use yyyy-MM-dd." });
+        }
+
+        if (tradeDate > NseCashSession.IstToday())
+        {
+            return BadRequest(new { message = "Historical zones cannot be calculated for a future date." });
+        }
+        if (tradeDate == NseCashSession.IstToday() && NseCashSession.IsLiveIntradayWindowNow())
+        {
+            return BadRequest(new { message = "The selected NSE session is still forming." });
+        }
+
+        var symbol = name.Trim().ToUpperInvariant();
+        if (CommodityUniverse.IsCommodity(symbol) || !_symbolCatalog.Contains(symbol))
+        {
+            return NotFound(new { message = $"Unsupported NSE symbol '{symbol}'." });
+        }
+        var sessions = await _candleStore.ReadSessionOhlcAsync(symbol, tradeDate, 3, ct);
+        var zones = HistoricalZoneCalculator.Build(symbol, tradeDate, sessions);
+        if (zones is null)
+        {
+            return NotFound(new
+            {
+                message = $"Three complete stored trading sessions ending on {tradeDate:yyyy-MM-dd} are required.",
+            });
+        }
+        return Ok(zones);
     }
 
     [HttpGet("board/option-chart")]

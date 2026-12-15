@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import {
   BoardResponse,
   ChartResponse,
+  HistoricalZoneResponse,
   SymbolSearchHit,
   SymbolSnapshot,
   LiveExecutionSnapshot,
@@ -110,6 +111,15 @@ export class BoardService {
         headers: { 'X-Correlation-Id': requestId },
       })
       .pipe(timeout(waitMs));
+  }
+
+  historicalZones(name: string, tradeDate: string): Observable<HistoricalZoneResponse> {
+    return this.http
+      .get<HistoricalZoneResponse>(
+        `/api/board/historical-zones/${encodeURIComponent(name)}`,
+        { params: { date: tradeDate } },
+      )
+      .pipe(timeout(12_000));
   }
 
   optionChart(

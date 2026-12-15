@@ -1225,6 +1225,21 @@
               >
                 {{ chartRefreshPending || chartBusy ? 'Refreshing…' : 'Refresh' }}
               </button>
+              @if (marketKind !== 'options') {
+                <label class="chart-zone-date" title="Show the zone levels that were valid on a past trading day">
+                  <span>Zone date</span>
+                  <input
+                    type="date"
+                    [value]="historicalZoneDate"
+                    [max]="historyTodayIstYmd()"
+                    [disabled]="historicalZoneBusy"
+                    (change)="onHistoricalZoneDateChange($event)"
+                  />
+                </label>
+                @if (historicalZoneDate) {
+                  <button type="button" (click)="clearHistoricalZones()">Live zones</button>
+                }
+              }
               <button
                 type="button"
                 class="chart-layout-btn"
@@ -1245,6 +1260,16 @@
               </button>
               <button type="button" class="go-live" (click)="goLive()">Go live</button>
             </div>
+            @if (historicalZoneBusy) {
+              <div class="historical-zone-status">Loading zones for {{ historicalZoneDate }}…</div>
+            } @else if (historicalZone) {
+              <div class="historical-zone-status historical-zone-status--active">
+                Showing {{ historicalZone.name }} zones for {{ historicalZone.tradeDate }}
+                · open {{ historicalZone.todayOpen | number: '1.2-2' }}
+              </div>
+            } @else if (historicalZoneError) {
+              <div class="historical-zone-status historical-zone-status--error">{{ historicalZoneError }}</div>
+            }
             @if (drawingStatus) {
               <div class="drawing-status">{{ drawingStatus }}</div>
             }

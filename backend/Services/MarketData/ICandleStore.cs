@@ -51,6 +51,16 @@ public interface ICandleStore
     Task<IReadOnlyDictionary<string, StoredSessionSnapshot>> ReadSessionSnapshotsAsync(
         DateOnly istDate,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns up to <paramref name="maxSessions"/> stored IST trading sessions ending on
+    /// <paramref name="throughDate"/>, oldest first. One best available interval is used per day.
+    /// </summary>
+    Task<IReadOnlyList<StoredSessionOhlc>> ReadSessionOhlcAsync(
+        string symbol,
+        DateOnly throughDate,
+        int maxSessions,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record StoredSessionSnapshot(
@@ -58,3 +68,10 @@ public sealed record StoredSessionSnapshot(
     decimal Close,
     DateTimeOffset LastBarUtc,
     decimal PreviousClose);
+
+public sealed record StoredSessionOhlc(
+    DateOnly TradeDate,
+    decimal Open,
+    decimal High,
+    decimal Low,
+    decimal Close);

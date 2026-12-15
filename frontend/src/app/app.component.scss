@@ -3757,6 +3757,42 @@
   opacity: 0.65;
 }
 
+.chart-zone-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--chart-chrome-fg, var(--muted));
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chart-zone-date input {
+  width: 128px;
+  min-height: 28px;
+  padding: 3px 5px;
+  color: var(--chart-chrome-fg, var(--fg));
+  background: var(--chart-chrome-bg, #fff);
+  border: 1px solid var(--chart-chrome-border, #333);
+  border-radius: 4px;
+  color-scheme: light dark;
+}
+
+.historical-zone-status {
+  padding: 5px 10px;
+  color: var(--muted);
+  background: var(--chart-chrome-bg, transparent);
+  border-bottom: 1px solid var(--chart-chrome-border, var(--border));
+  font-size: 12px;
+}
+
+.historical-zone-status--active {
+  color: #3fb950;
+}
+
+.historical-zone-status--error {
+  color: #f85149;
+}
+
 .tv-toolbar .chart-layout-btn.active {
   background: #1f6feb;
   color: #fff;

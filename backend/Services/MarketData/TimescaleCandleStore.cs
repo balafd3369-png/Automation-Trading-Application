@@ -90,7 +90,7 @@ public sealed class TimescaleCandleStore : ICandleStore
                 first.Symbol,
                 first.Interval);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.LogError(
                 ex,
@@ -478,6 +478,76 @@ public sealed class TimescaleCandleStore : ICandleStore
         }
 
         return result;
+    }
+
+    public async Task<IReadOnlyList<StoredSessionOhlc>> ReadSessionOhlcAsync(
+        string symbol,
+        DateOnly throughDate,
+        int maxSessions,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionString) || string.IsNullOrWhiteSpace(symbol))
+        {
+            return [];
+        }
+
+        var sym = symbol.Trim().ToUpperInvariant();
+        var take = Math.Clamp(maxSessions, 1, 30);
+        try
+        {
+            await using var conn = new NpgsqlConnection(ConnectionString);
+            await conn.OpenAsync(cancellationToken);
+            const string sql = """
+                WITH complete_sessions AS (
+                    SELECT
+                        (bar_time AT TIME ZONE 'Asia/Kolkata')::date AS session_date,
+                        (array_agg(open ORDER BY bar_time))[1] AS session_open,
+                        max(high) AS session_high,
+                        min(low) AS session_low,
+                        (array_agg(close ORDER BY bar_time DESC))[1] AS session_close
+                    FROM candles
+                    WHERE symbol = @symbol
+                      AND interval = 'minute'
+                      AND (bar_time AT TIME ZONE 'Asia/Kolkata')::date <= @through_date
+                      AND (bar_time AT TIME ZONE 'Asia/Kolkata')::time >= time '09:15'
+                      AND (bar_time AT TIME ZONE 'Asia/Kolkata')::time < time '15:30'
+                    GROUP BY session_date
+                    HAVING count(DISTINCT date_trunc('minute', bar_time)) >= 375
+                ),
+                selected AS (
+                    SELECT session_date, session_open, session_high, session_low, session_close
+                    FROM complete_sessions
+                    ORDER BY session_date DESC
+                    LIMIT @take
+                )
+                SELECT session_date, session_open, session_high, session_low, session_close
+                FROM selected
+                ORDER BY session_date;
+                """;
+            await using var cmd = new NpgsqlCommand(sql, conn);
+            cmd.Parameters.AddWithValue("symbol", sym);
+            cmd.Parameters.AddWithValue("through_date", throughDate.ToDateTime(TimeOnly.MinValue));
+            cmd.Parameters.AddWithValue("take", take);
+
+            var result = new List<StoredSessionOhlc>(take);
+            await using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                result.Add(new StoredSessionOhlc(
+                    DateOnly.FromDateTime(reader.GetDateTime(0)),
+                    reader.GetDecimal(1),
+                    reader.GetDecimal(2),
+                    reader.GetDecimal(3),
+                    reader.GetDecimal(4)));
+            }
+
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Timescale historical session query failed for {Symbol} through {Date}", sym, throughDate);
+            return [];
+        }
     }
 
     private void LogUpsertParameters(NpgsqlCommand cmd, string symbol, string interval)
