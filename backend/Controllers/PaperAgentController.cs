@@ -11,6 +11,7 @@ namespace TradeWithBeast.Controllers;
 public sealed class PaperAgentController : ControllerBase
 {
     private readonly PaperTradingAgent _agent;
+    private readonly ManualTradingService _manual;
     private readonly TradeHistoryStore _history;
     private readonly MockMarketService _market;
     private readonly ZoneBoardBrokerOptionPremiumService _optionPremiums;
@@ -20,6 +21,7 @@ public sealed class PaperAgentController : ControllerBase
 
     public PaperAgentController(
         PaperTradingAgent agent,
+        ManualTradingService manual,
         TradeHistoryStore history,
         MockMarketService market,
         ZoneBoardBrokerOptionPremiumService optionPremiums,
@@ -28,6 +30,7 @@ public sealed class PaperAgentController : ControllerBase
         ICurrentUserAccessor user)
     {
         _agent = agent;
+        _manual = manual;
         _history = history;
         _market = market;
         _optionPremiums = optionPremiums;
@@ -122,6 +125,7 @@ public sealed class PaperAgentController : ControllerBase
     [HttpGet("trades")]
     public IActionResult Trades([FromQuery] string range = "1m", [FromQuery] string? from = null, [FromQuery] string? to = null)
     {
+        _manual.RefreshOpenPaperMarks();
         var capitalPerTrade = _agent.AllocatedCapitalPerTrade();
         if (!string.IsNullOrWhiteSpace(from))
         {

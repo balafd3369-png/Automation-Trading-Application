@@ -53,9 +53,21 @@ public sealed class PlatformController : ControllerBase
     public IActionResult QuantityRules(
         [FromQuery] string instrumentType,
         [FromQuery] string underlying,
-        [FromQuery] string? symbol) =>
+        [FromQuery] string? symbol,
+        [FromQuery] string? expiry = null) =>
         Ok(TradingQuantityRules.Resolve(
             instrumentType,
             underlying,
-            symbol ?? underlying));
+            symbol ?? underlying,
+            ParseExpiry(expiry)));
+
+    private static DateOnly? ParseExpiry(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) || raw.Trim().Length < 10)
+        {
+            return null;
+        }
+
+        return DateOnly.TryParseExact(raw.Trim()[..10], "yyyy-MM-dd", out var d) ? d : null;
+    }
 }

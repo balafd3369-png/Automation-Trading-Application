@@ -16,4 +16,6 @@ export interface TradingQuantityRulesQuery {
   instrumentType: ManualInstrumentType;
   underlying: string;
   symbol: string;
+  /** Lot sizes change per expiry series; omitted means the nearest series. */
+  expiry?: string | null;
 }

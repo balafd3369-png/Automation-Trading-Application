@@ -167,13 +167,18 @@ public static class PaperTradeEconomics
     {
         var entryPrice = TradeEntryPrice(trade.Legs);
         var exitPrice = TradeExitPrice(trade.Legs);
-        var quantity = TradeQuantity(trade.Legs, capitalPerTrade);
-        var capital = TradeCapital(trade.Legs, quantity, entryPrice);
-        var pnl = trade.Status == "CLOSED"
+        // Manual orders keep the user's lots and the capital/margin blocked at entry; only strategy
+        // trades are re-sized to the fixed capital per trade.
+        var isManual = string.Equals(trade.TradeSource, TradeSourceWire.Manual, StringComparison.OrdinalIgnoreCase);
+        var quantity = isManual ? trade.Legs.Sum(leg => leg.Quantity) : TradeQuantity(trade.Legs, capitalPerTrade);
+        var capital = isManual && trade.CapitalRequired > 0
+            ? trade.CapitalRequired
+            : TradeCapital(trade.Legs, quantity, entryPrice);
+        var closedPnl = trade.Status == "CLOSED"
             ? TradePnl(trade, quantity, entryPrice, exitPrice)
-            : trade.Pnl;
+            : null;
 
-        if (trade.Legs.Count == 1 && entryPrice > 0 && quantity > 0)
+        if (!isManual && trade.Legs.Count == 1 && entryPrice > 0 && quantity > 0)
         {
             var expectedCapital = CapitalDeployed(quantity, entryPrice);
             if (Math.Abs(capital - expectedCapital) >= AssertionTolerance)
@@ -189,7 +194,7 @@ public static class PaperTradeEconomics
             capital = expectedCapital;
         }
 
-        if (quantity > 0 && entryPrice > 0)
+        if (!isManual && quantity > 0 && entryPrice > 0)
         {
             var expectedCapital = CapitalDeployed(quantity, entryPrice);
             if (Math.Abs(capital - expectedCapital) >= AssertionTolerance)
@@ -202,16 +207,37 @@ public static class PaperTradeEconomics
             }
         }
 
-        if (trade.Status == "CLOSED" && pnl is not null && trade.Pnl is not null)
+        if (trade.Status == "CLOSED" && closedPnl is not null && trade.Pnl is not null)
         {
-            if (Math.Abs(trade.Pnl.Value - pnl.Value) >= AssertionTolerance)
+            if (Math.Abs(trade.Pnl.Value - closedPnl.Value) >= AssertionTolerance)
             {
                 log?.LogError(
                     "Paper trade PnL assertion failed {TradeId} {Symbol}: |stored-calculated|={Delta}",
                     trade.Id,
                     trade.Underlying,
-                    Math.Abs(trade.Pnl.Value - pnl.Value));
+                    Math.Abs(trade.Pnl.Value - closedPnl.Value));
             }
+        }
+
+        List<PaperTradeHistoryLegSnapshot> legs;
+        decimal? pnl;
+        if (trade.Status == "CLOSED")
+        {
+            pnl = closedPnl;
+            legs = trade.Legs.Count == 1 && quantity > 0
+                ? trade.Legs.Select(leg => leg with { Quantity = quantity, Pnl = pnl }).ToList()
+                : trade.Legs.Select(leg => leg with { Pnl = LegPnl(leg) }).ToList();
+        }
+        else
+        {
+            legs = trade.Legs.Count == 1 && quantity > 0
+                ? trade.Legs.Select(leg =>
+                {
+                    var sized = leg with { Quantity = quantity };
+                    return sized with { Pnl = LegPnl(sized) };
+                }).ToList()
+                : trade.Legs.Select(leg => leg with { Pnl = LegPnl(leg) }).ToList();
+            pnl = legs.Count > 0 ? legs.Sum(leg => leg.Pnl ?? 0) : trade.Pnl;
         }
 
         log?.LogDebug(
@@ -222,10 +248,6 @@ public static class PaperTradeEconomics
             quantity,
             capital,
             pnl);
-
-        var legs = trade.Legs.Count == 1 && quantity > 0
-            ? trade.Legs.Select(leg => leg with { Quantity = quantity, Pnl = pnl }).ToList()
-            : trade.Legs.Select(leg => leg with { Pnl = LegPnl(leg) }).ToList();
 
         return trade with
         {

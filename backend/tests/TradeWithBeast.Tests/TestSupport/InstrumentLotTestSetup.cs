@@ -28,6 +28,7 @@ internal static class InstrumentLotTestSetup
                     ["InstrumentLots:Index:SENSEX"] = "20",
                 })
                 .Build());
+        InstrumentLotMetadata.PinConfiguredLots();
         _configured = true;
     }
 }

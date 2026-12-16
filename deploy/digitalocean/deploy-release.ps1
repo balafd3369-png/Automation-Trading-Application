@@ -61,8 +61,11 @@ $deployFiles = @(
     'rollback.sh',
     'verify-infrastructure.sh',
     'provision-persistent-volume.sh',
+    'provision-loop-data-volume.sh',
+    'first-time-droplet-setup.sh',
     'env.template',
     'nginx-tradewithbeast.conf',
+    'nginx-tradewithbeast-http-ip.conf',
     'nginx-http-snippet-rate-limit.conf',
     'preflight.ps1',
     'tradewithbeast-api.service'

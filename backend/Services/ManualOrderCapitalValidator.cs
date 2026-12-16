@@ -26,6 +26,11 @@ public sealed class ManualOrderCapitalValidator
 
     public ManualCapitalValidationResult ValidatePaper(decimal requiredCapital)
     {
+        if (PaperCapitalPolicy.UnlimitedManualPaper(_current))
+        {
+            return new(true, "OK", requiredCapital, PaperCapitalPolicy.AdminNotionalCap);
+        }
+
         decimal allocated;
         decimal available;
         var deployed = _history.SumOpenManualDeployedCapital();
@@ -92,11 +97,22 @@ public sealed class ManualOrderCapitalValidator
     public ManualCapitalSummary BuildPaperSummary()
     {
         var snapshot = _paper.Snapshot();
+        if (PaperCapitalPolicy.UnlimitedManualPaper(_current))
+        {
+            var deployed = _history.SumOpenManualDeployedCapital();
+            return new(
+                PaperCapitalPolicy.AdminNotionalCap,
+                deployed,
+                PaperCapitalPolicy.AdminNotionalCap,
+                snapshot.BrokerAvailableFunds);
+        }
+
         if (_current.IsAuthenticated)
         {
             var account = _users.GetPaperAccount(_current.UserId!);
             var deployed = _history.SumOpenManualDeployedCapital();
-            return new(account.StartingCapital, deployed, account.AvailableCapital, snapshot.BrokerAvailableFunds);
+            var available = Math.Max(0, account.StartingCapital - deployed);
+            return new(account.StartingCapital, deployed, available, snapshot.BrokerAvailableFunds);
         }
 
         var allocated = snapshot.Config?.AllocatedCapital ?? 0;

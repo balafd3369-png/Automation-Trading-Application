@@ -33,9 +33,11 @@ public sealed class UserDashboardService
         var best = closed.Count > 0 ? closed.Max(t => t.Pnl ?? 0) : (decimal?)null;
         var worst = closed.Count > 0 ? closed.Min(t => t.Pnl ?? 0) : (decimal?)null;
         SyncPaperAccount(userId, account, realized, unrealized, closed.Count);
+        var paperCap = _current.IsAdmin ? PaperCapitalPolicy.AdminNotionalCap : account.StartingCapital;
+        var paperAvail = _current.IsAdmin ? PaperCapitalPolicy.AdminNotionalCap : account.AvailableCapital;
         return new(
-            account.StartingCapital,
-            account.AvailableCapital,
+            paperCap,
+            paperAvail,
             open.Count,
             closed.Count,
             trades.Count,
@@ -75,6 +77,25 @@ public sealed class UserDashboardService
             byDay.Count > 0 ? byDay.Min() : null);
     }
 
+    /// <summary>Keeps paper_accounts aligned with open manual trades (capital and P&amp;L).</summary>
+    public void SyncManualPaperAccount()
+    {
+        if (string.IsNullOrWhiteSpace(_current.UserId))
+        {
+            return;
+        }
+
+        var userId = _current.UserId;
+        var account = _users.GetPaperAccount(userId);
+        var now = DateTimeOffset.UtcNow;
+        var trades = _history.QueryManualPaperTrades(now.AddYears(-2), now, account.StartingCapital / 10m);
+        var open = trades.Where(t => t.Status == "OPEN").ToList();
+        var closed = trades.Where(t => t.Status == "CLOSED").ToList();
+        var realized = closed.Sum(t => t.Pnl ?? 0);
+        var unrealized = open.Sum(t => t.Pnl ?? 0);
+        SyncPaperAccount(userId, account, realized, unrealized, closed.Count);
+    }
+
     private void SyncPaperAccount(
         string userId,
         PaperAccountRecord account,
@@ -83,7 +104,9 @@ public sealed class UserDashboardService
         int totalTrades)
     {
         var deployed = _history.SumOpenManualDeployedCapital();
-        var available = Math.Max(0, account.StartingCapital + realized - deployed);
+        var available = _current.IsAdmin
+            ? PaperCapitalPolicy.AdminNotionalCap
+            : Math.Max(0, account.StartingCapital + realized - deployed);
         _users.UpdatePaperAccount(account with
         {
             AvailableCapital = available,

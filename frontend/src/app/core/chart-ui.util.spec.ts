@@ -7,6 +7,8 @@ import {
   istDateTime,
   mergeChartCandlesStable,
   boardDisplayLast,
+  rescaleLastTradedSessionToAnchor,
+  lastTradedSessionDateKey,
   clampIntradayBarWicks,
   ensureChartInterval,
   istSessionBucketStart,
@@ -275,6 +277,25 @@ describe('chart UI utilities', () => {
     expect(boardDisplayLast(22520, 22517, true, true)).toBe(22520);
     expect(boardDisplayLast(22786, 22517, true, false)).toBe(22517);
     expect(boardDisplayLast(25800.6, 25460, true, false, 'FallbackClose')).toBe(25800.6);
+    expect(boardDisplayLast(25667, 25183, true, false, 'VerifiedClose')).toBe(25667);
+  });
+
+  it('rescales last session candles to board anchor after close', () => {
+    const session = lastTradedSessionDateKey();
+    const base = Math.floor(Date.parse(`${session}T04:00:00.000Z`) / 1000);
+    const candles = [
+      { time: base, open: 25000, high: 25050, low: 24990, close: 25020 },
+      { time: base + 300, open: 25020, high: 25030, low: 24980, close: 25183.61 },
+    ];
+    const scaled = rescaleLastTradedSessionToAnchor(
+      candles,
+      25667,
+      '5minute',
+      false,
+      'VerifiedClose',
+    );
+    expect(scaled[1].close).toBeCloseTo(25667, 2);
+    expect(scaled[0].close).toBeCloseTo(25020 * (25667 / 25183.61), 0);
   });
 
   it('round-trips valid drawing storage and rejects malformed data', () => {

@@ -125,6 +125,64 @@ export function isIstTradingDay(timeSec: number): boolean {
 const MAX_INDEX_BOARD_DEVIATION = 0.035;
 const MAX_STOCK_BOARD_DEVIATION = 0.12;
 
+export function isBrokerVerifiedOffHoursQuote(quoteQuality?: string): boolean {
+  return (
+    quoteQuality === 'VerifiedClose'
+    || quoteQuality === 'FallbackClose'
+    || quoteQuality === 'VerifiedLive'
+  );
+}
+
+/**
+ * After cash close, rescale the last traded session so candle close matches board/API anchor.
+ * Keeps headline, tabs, and chart aligned for m.Stock EOD analysis when broker history drifts.
+ */
+export function rescaleLastTradedSessionToAnchor(
+  candles: ChartBar[],
+  anchor: number,
+  interval: string,
+  sessionOpen: boolean,
+  quoteQuality?: string,
+): ChartBar[] {
+  if (sessionOpen || anchor <= 0 || candles.length === 0 || interval === 'day') {
+    return candles;
+  }
+  if (!isBrokerVerifiedOffHoursQuote(quoteQuality)) {
+    return candles;
+  }
+  const sessionKey = lastTradedSessionDateKey();
+  const sessionIndices: number[] = [];
+  for (let i = 0; i < candles.length; i++) {
+    if (istParts(candles[i].time).dateKey === sessionKey) {
+      sessionIndices.push(i);
+    }
+  }
+  if (!sessionIndices.length) {
+    return candles;
+  }
+  const lastClose = candles[sessionIndices[sessionIndices.length - 1]].close;
+  if (lastClose <= 0) {
+    return candles;
+  }
+  const deviation = Math.abs(lastClose - anchor) / Math.max(anchor, lastClose);
+  if (deviation <= 0.002) {
+    return candles;
+  }
+  const ratio = anchor / lastClose;
+  const out = [...candles];
+  for (const index of sessionIndices) {
+    const bar = candles[index];
+    out[index] = {
+      ...bar,
+      open: bar.open * ratio,
+      high: bar.high * ratio,
+      low: bar.low * ratio,
+      close: bar.close * ratio,
+    };
+  }
+  return out;
+}
+
 /** Prefer chart close when board LTP diverges (stale/corrupt broker quote). */
 export function boardDisplayLast(
   boardLast: number,
@@ -137,16 +195,8 @@ export function boardDisplayLast(
     return null;
   }
   if (!sessionOpen && chartClose > 0) {
-    const brokerBoard =
-      quoteQuality === 'VerifiedClose'
-      || quoteQuality === 'FallbackClose'
-      || quoteQuality === 'VerifiedLive';
-    if (brokerBoard && boardLast > 0) {
-      const anchor = Math.max(boardLast, chartClose);
-      const deviation = Math.abs(boardLast - chartClose) / anchor;
-      if (deviation > 0.006) {
-        return boardLast;
-      }
+    if (isBrokerVerifiedOffHoursQuote(quoteQuality) && boardLast > 0) {
+      return boardLast;
     }
     return chartClose;
   }

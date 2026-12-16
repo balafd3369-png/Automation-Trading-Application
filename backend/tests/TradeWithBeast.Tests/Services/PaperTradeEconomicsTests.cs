@@ -40,4 +40,25 @@ public sealed class PaperTradeEconomicsTests
         Assert.True(Math.Abs(normalized.CapitalRequired - normalized.Quantity * normalized.EntryPrice)
             < PaperTradeEconomics.AssertionTolerance);
     }
+
+    [Fact]
+    public void Normalize_keeps_manual_lots_and_blocked_margin()
+    {
+        var legs = new List<PaperTradeHistoryLegSnapshot>
+        {
+            new("l1", "NIFTY", "FUTURE", "BUY", 130, 25_200m, 25_200m, 25_250m, null, null, null, null, null),
+        };
+        var trade = new PaperTradeHistorySnapshot(
+            "t2", "OPEN", TradeHistoryStore.ManualStrategyId, "NIFTY", "LONG", 0, 0, 0, 0, 393_120m, null, null, null,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, null,
+            0, 0, null, legs) with { TradeSource = TradeSourceWire.Manual };
+
+        var normalized = PaperTradeEconomics.Normalize(trade, 100_000m);
+
+        Assert.Equal(130, normalized.Quantity);
+        Assert.Equal(130, normalized.Legs[0].Quantity);
+        Assert.Equal(393_120m, normalized.CapitalRequired);
+        Assert.Equal(6_500m, normalized.Pnl);
+        Assert.Equal(6_500m, normalized.Legs[0].Pnl);
+    }
 }

@@ -15,6 +15,8 @@ public sealed class ManualTradingService
     private readonly LiveExecutionOptions _liveOptions;
     private readonly LiveTradingExecutionSafetyService _safety;
     private readonly BrokerLiveOrderSettlement _settlement;
+    private readonly UserDashboardService _dashboard;
+    private readonly ICurrentUserAccessor _current;
     private readonly ILogger<ManualTradingService> _log;
 
     public ManualTradingService(
@@ -27,6 +29,8 @@ public sealed class ManualTradingService
         LiveExecutionOptions liveOptions,
         LiveTradingExecutionSafetyService safety,
         BrokerLiveOrderSettlement settlement,
+        UserDashboardService dashboard,
+        ICurrentUserAccessor current,
         ILogger<ManualTradingService> log)
     {
         _history = history;
@@ -38,13 +42,23 @@ public sealed class ManualTradingService
         _liveOptions = liveOptions;
         _safety = safety;
         _settlement = settlement;
+        _dashboard = dashboard;
+        _current = current;
         _log = log;
     }
+
+    /// <summary>Marks open manual paper legs to market before ledger/history reads.</summary>
+    public void RefreshOpenPaperMarks() => RefreshManualPaperMarks();
 
     public ManualTradingSnapshot GetSnapshot(string executionMode)
     {
         var mode = NormalizeMode(executionMode);
         var now = DateTimeOffset.UtcNow;
+        if (mode == "PAPER" && _current.IsAuthenticated)
+        {
+            _dashboard.SyncManualPaperAccount();
+        }
+
         var capital = mode == "PAPER" ? _capital.BuildPaperSummary() : _capital.BuildLiveSummary();
         RefreshManualPaperMarks();
         var capitalPerTrade = _paper.Snapshot().Config?.AllocatedCapital is > 0
@@ -80,16 +94,35 @@ public sealed class ManualTradingService
             request.InstrumentType,
             underlying,
             symbol,
-            request.Quantity);
+            request.Quantity,
+            IstDate(request.Expiry));
         if (!quantityCheck.Valid)
         {
             return (false, quantityCheck.Message, null);
         }
 
-        var reference = await ResolveReferencePriceAsync(symbol, underlying, instrument, ct);
+        if (instrument == "OPTION" && (request.Strike is not > 0 || string.IsNullOrWhiteSpace(request.OptionRight)))
+        {
+            return (false, "Option orders need a strike and CE/PE.", null);
+        }
+
+        if (instrument == "OPTION")
+        {
+            var expiryDate = IstDate(request.Expiry)?.ToDateTime(TimeOnly.MinValue)
+                ?? IndexUniverse.NextOptionExpiryOnOrAfter(underlying, DateTime.UtcNow.AddHours(5.5).Date);
+            request = request with
+            {
+                OptionRight = NormalizeOptionRight(request.OptionRight!),
+                Expiry = new DateTimeOffset(DateTime.SpecifyKind(expiryDate.Date, DateTimeKind.Unspecified), TimeSpan.FromHours(5.5)),
+            };
+        }
+
+        var reference = await ResolveReferencePriceAsync(request, symbol, underlying, instrument, ct);
         if (reference is null or <= 0)
         {
-            return (false, $"No reference price for {symbol}. Open it on the board or connect the broker.", null);
+            return instrument == "OPTION"
+                ? (false, $"No live premium for {underlying} {request.Strike:0.##} {request.OptionRight}. Log in to m.Stock so option prices load, then retry.", null)
+                : (false, $"No reference price for {symbol}. Open it on the board or connect the broker.", null);
         }
 
         var fillPrice = ResolveFillPrice(orderType, side, reference.Value, request.LimitPrice);
@@ -98,7 +131,9 @@ public sealed class ManualTradingService
             return await PlacePendingLimitAsync(request, mode, side, orderType, instrument, symbol, underlying, reference.Value, ct);
         }
 
-        var required = PaperTradeEconomics.CapitalDeployed(request.Quantity, fillPrice.Value);
+        var required = mode == "PAPER"
+            ? await PaperRequiredCapitalAsync(request, side, instrument, underlying, fillPrice.Value, orderType, ct)
+            : PaperTradeEconomics.CapitalDeployed(request.Quantity, fillPrice.Value);
         var capitalCheck = mode == "PAPER"
             ? _capital.ValidatePaper(required)
             : _capital.ValidateLive(required, useMarginEstimate: false);
@@ -251,7 +286,9 @@ public sealed class ManualTradingService
             return (false, "Limit price is required for unfilled limit orders.", null);
         }
 
-        var required = PaperTradeEconomics.CapitalDeployed(request.Quantity, request.LimitPrice.Value);
+        var required = mode == "PAPER"
+            ? await PaperRequiredCapitalAsync(request, side, instrument, underlying, request.LimitPrice.Value, orderType, ct)
+            : PaperTradeEconomics.CapitalDeployed(request.Quantity, request.LimitPrice.Value);
         var capitalCheck = mode == "PAPER"
             ? _capital.ValidatePaper(required)
             : _capital.ValidateLive(required, useMarginEstimate: false);
@@ -475,9 +512,10 @@ public sealed class ManualTradingService
         {
             var legs = trade.Legs.Select(leg =>
             {
-                var mark = board.Symbols.FirstOrDefault(s =>
-                    s.Name.Equals(leg.Symbol, StringComparison.OrdinalIgnoreCase)
-                    || s.Name.Equals(trade.Underlying, StringComparison.OrdinalIgnoreCase))?.Last ?? leg.CurrentPrice ?? leg.ProposedPrice;
+                leg = EnsureLegOptionMetadata(trade.Id, leg);
+                var mark = leg.InstrumentType.Equals("OPTION", StringComparison.OrdinalIgnoreCase)
+                    ? OptionMark(trade.Underlying, leg) ?? leg.CurrentPrice ?? leg.ProposedPrice
+                    : ResolveBoardLast(board, leg.Symbol, trade.Underlying, leg.CurrentPrice ?? leg.ProposedPrice);
                 var entry = leg.EntryPrice ?? leg.ProposedPrice;
                 var legPnl = PaperTradeEconomics.LegPnl(leg with { CurrentPrice = mark });
                 return new PaperPositionLegSnapshot(
@@ -490,9 +528,220 @@ public sealed class ManualTradingService
     }
 
     private async Task<decimal?> ResolveReferencePriceAsync(
+        ManualTradingPlaceOrderRequest request,
         string symbol,
         string underlying,
         string instrument,
+        CancellationToken ct)
+    {
+        if (instrument == "OPTION")
+        {
+            return await ResolveOptionPremiumAsync(underlying, request.Strike!.Value, request.OptionRight!, request.Expiry, ct);
+        }
+
+        return await ResolveBoardPriceAsync(symbol, underlying, ct);
+    }
+
+    private async Task<decimal?> ResolveOptionPremiumAsync(
+        string underlying,
+        decimal strike,
+        string optionRight,
+        DateTimeOffset? expiry,
+        CancellationToken ct)
+    {
+        var side = NormalizeOptionRight(optionRight);
+        var expiryDate = IstDate(expiry)?.ToDateTime(TimeOnly.MinValue)
+            ?? IndexUniverse.NextOptionExpiryOnOrAfter(underlying, DateTime.UtcNow.AddHours(5.5).Date);
+        try
+        {
+            var chain = await _market.OptionChainAsync(underlying, expiryDate, ct);
+            var hit = chain.FirstOrDefault(q => q.Strike == strike && q.Side.Equals(side, StringComparison.OrdinalIgnoreCase));
+            var fromChain = hit is null ? 0m : hit.Last > 0 ? hit.Last : hit.PreviousClose;
+            if (fromChain > 0)
+            {
+                return fromChain;
+            }
+
+            if (_brokers.HasSession)
+            {
+                var quote = await _brokers.Market.GetOptionQuoteAsync(underlying, expiryDate, strike, side, ct);
+                var fromQuote = quote is null ? 0m : quote.Last > 0 ? quote.Last : quote.Close;
+                if (fromQuote > 0)
+                {
+                    return fromQuote;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Option premium lookup failed for {Underlying} {Strike} {Side}", underlying, strike, side);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Paper capital the broker would block: premium for long options and stock, margin for futures and
+    /// short options (broker calculator when logged in, else a configured % of contract value).
+    /// </summary>
+    private async Task<decimal> PaperRequiredCapitalAsync(
+        ManualTradingPlaceOrderRequest request,
+        string side,
+        string instrument,
+        string underlying,
+        decimal price,
+        string orderType,
+        CancellationToken ct)
+    {
+        var premiumOrValue = PaperTradeEconomics.CapitalDeployed(request.Quantity, price);
+        var needsMargin = instrument == "FUTURE" || (instrument == "OPTION" && side == "SELL");
+        if (!needsMargin)
+        {
+            return premiumOrValue;
+        }
+
+        if (_brokers.HasSession)
+        {
+            try
+            {
+                var leg = new PaperTradeLegProposal(
+                    "leg-1", request.Symbol.Trim(), underlying, instrument, side, 1, request.Quantity, price,
+                    request.Strike, request.OptionRight, request.Expiry);
+                var brokerMargin = await _brokers.Orders.CalculateMarginAsync(
+                    BuildBrokerOrder("paper-margin", leg, request.Product, price, orderType, request.LimitPrice), ct);
+                if (brokerMargin.Success && brokerMargin.Data is { TotalMargin: > 0 } data)
+                {
+                    return data.TotalMargin;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogDebug(ex, "Broker margin estimate failed for paper {Instrument} {Underlying}", instrument, underlying);
+            }
+        }
+
+        var contractPrice = instrument == "FUTURE" ? price : await ResolveBoardPriceAsync(underlying, underlying, ct) ?? price;
+        var percent = InstrumentLotMetadata.IsIndexUnderlying(underlying)
+            ? _platform.PaperIndexMarginPercent
+            : _platform.PaperStockMarginPercent;
+        var margin = decimal.Round(contractPrice * request.Quantity * percent / 100m, 2);
+        return instrument == "OPTION" ? Math.Max(margin, premiumOrValue) : margin;
+    }
+
+    private static decimal ResolveBoardLast(
+        BoardResponse board,
+        string symbol,
+        string underlying,
+        decimal fallback)
+    {
+        var hit = board.Symbols.FirstOrDefault(s =>
+            s.Name.Equals(symbol, StringComparison.OrdinalIgnoreCase)
+            || s.Name.Equals(underlying, StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(underlying)
+                && s.Name.StartsWith(underlying, StringComparison.OrdinalIgnoreCase)));
+        return hit?.Last is > 0 ? hit.Last : fallback;
+    }
+
+    private PaperTradeHistoryLegSnapshot EnsureLegOptionMetadata(string tradeId, PaperTradeHistoryLegSnapshot leg)
+    {
+        if (!leg.InstrumentType.Equals("OPTION", StringComparison.OrdinalIgnoreCase))
+        {
+            return leg;
+        }
+
+        if (leg.Strike is > 0 && !string.IsNullOrWhiteSpace(leg.OptionRight) && IstDate(leg.Expiry) is not null)
+        {
+            return leg;
+        }
+
+        if (!OptionSymbols.TryParseBrokerQuoteKey(leg.Symbol, out var parsed))
+        {
+            return leg;
+        }
+
+        var expiry = new DateTimeOffset(
+            DateTime.SpecifyKind(parsed.Expiry.Date.AddHours(15).AddMinutes(30), DateTimeKind.Unspecified),
+            TimeSpan.FromHours(5.5));
+        _history.UpdateLegOptionFields(tradeId, leg.Id, parsed.Strike, parsed.Side, expiry);
+        return leg with
+        {
+            Strike = parsed.Strike,
+            OptionRight = parsed.Side,
+            Expiry = expiry,
+        };
+    }
+
+    private decimal? OptionMark(string underlying, PaperTradeHistoryLegSnapshot leg)
+    {
+        var strike = leg.Strike;
+        var side = leg.OptionRight;
+        DateOnly? expiry = IstDate(leg.Expiry);
+        if (strike is not > 0 || string.IsNullOrWhiteSpace(side) || expiry is null)
+        {
+            if (!OptionSymbols.TryParseBrokerQuoteKey(leg.Symbol, out var parsed))
+            {
+                return null;
+            }
+
+            underlying = string.IsNullOrWhiteSpace(underlying) ? parsed.Underlying : underlying;
+            strike = parsed.Strike;
+            side = parsed.Side;
+            expiry = DateOnly.FromDateTime(parsed.Expiry);
+        }
+
+        var expiryDate = expiry.Value.ToDateTime(TimeOnly.MinValue);
+        var normalizedSide = NormalizeOptionRight(side!);
+        var fromCache = _market.CachedOptionLast(underlying, expiryDate, strike!.Value, normalizedSide);
+        if (fromCache is > 0)
+        {
+            return fromCache;
+        }
+
+        try
+        {
+            var chain = _market.OptionChainAsync(underlying, expiryDate, CancellationToken.None).GetAwaiter().GetResult();
+            var hit = chain.FirstOrDefault(q =>
+                q.Strike == strike.Value && q.Side.Equals(normalizedSide, StringComparison.OrdinalIgnoreCase));
+            if (hit is { Last: > 0 })
+            {
+                return hit.Last;
+            }
+
+            if (hit is { PreviousClose: > 0 })
+            {
+                return hit.PreviousClose;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogDebug(ex, "Option chain mark failed for {Underlying} {Symbol}", underlying, leg.Symbol);
+        }
+
+        var board = _market.Snapshot();
+        foreach (var key in OptionSymbols.QuoteKeys(underlying, expiryDate, strike.Value, normalizedSide))
+        {
+            var alias = key.Contains(':') ? key[(key.IndexOf(':') + 1)..] : key;
+            var hit = board.Symbols.FirstOrDefault(s =>
+                s.Name.Equals(key, StringComparison.OrdinalIgnoreCase)
+                || s.Name.Equals(alias, StringComparison.OrdinalIgnoreCase));
+            if (hit?.Last is > 0)
+            {
+                return hit.Last;
+            }
+        }
+
+        return null;
+    }
+
+    private static string NormalizeOptionRight(string right) =>
+        right.Trim().ToUpperInvariant() is "PE" or "P" or "PUT" ? "PE" : "CE";
+
+    private static DateOnly? IstDate(DateTimeOffset? value) =>
+        value is { } v ? DateOnly.FromDateTime(v.ToOffset(TimeSpan.FromHours(5.5)).DateTime) : null;
+
+    private async Task<decimal?> ResolveBoardPriceAsync(
+        string symbol,
+        string underlying,
         CancellationToken ct)
     {
         var board = _market.Snapshot();

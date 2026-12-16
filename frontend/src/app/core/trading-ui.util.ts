@@ -275,6 +275,7 @@ const PAPER_HISTORY_STRATEGY_LABELS: Record<string, string> = {
   gap_down_after_distribution: 'Distribution → gap down (short)',
   gap_down_after_close_below_s1: 'Weak close → gap down (short)',
   gap_up_after_close_above_b1: 'Strong close → gap up (long)',
+  manual_trade: 'Manual trade',
 };
 
 export interface PaperHistoryStrategyBreakdownRow {
@@ -880,12 +881,82 @@ export function paperPositionsFromHistory(trades: PaperTradeHistoryItem[]): Pape
     });
 }
 
-export function mergePaperPositions(agent: PaperPosition[] | undefined, history: PaperTradeHistoryItem[]): PaperPosition[] {
+export function paperPositionsFromManual(
+  positions: Array<{
+    tradeId: string;
+    symbol: string;
+    underlying: string;
+    instrumentType: string;
+    direction: string;
+    quantity: number;
+    entryPrice: number;
+    currentPrice: number;
+    pnl: number;
+    capitalRequired: number;
+    openedAt: string;
+  }>,
+): PaperPosition[] {
+  return positions.map((p) => ({
+    id: p.tradeId,
+    instrumentType: formatInstrumentTypeDisplay(p.instrumentType),
+    symbol: p.symbol,
+    direction: p.direction === 'SHORT' ? 'SHORT' : 'LONG',
+    triggerReason: 'Manual paper trade',
+    quantity: p.quantity,
+    entryPrice: p.entryPrice,
+    currentPrice: p.currentPrice,
+    stopLoss: 0,
+    target: 0,
+    pnl: p.pnl,
+    openedAt: p.openedAt,
+    strategy: 'MANUAL_TRADE',
+    underlying: p.underlying,
+    capitalRequired: p.capitalRequired,
+  }));
+}
+
+export function mergePaperPositions(
+  agent: PaperPosition[] | undefined,
+  history: PaperTradeHistoryItem[],
+  manual: PaperPosition[] = [],
+): PaperPosition[] {
+  const fromHistory = paperPositionsFromHistory(history);
   const live = agent ?? [];
-  if (live.length > 0) {
-    return live;
+  const combined =
+    live.length === 0
+      ? fromHistory
+      : fromHistory.length === 0
+        ? live
+        : (() => {
+            const seen = new Set(live.map((p) => p.id));
+            return [...live, ...fromHistory.filter((p) => !seen.has(p.id))];
+          })();
+  if (manual.length === 0) {
+    return combined;
   }
-  return paperPositionsFromHistory(history);
+  const manualById = new Map(manual.map((p) => [p.id, p]));
+  const withoutManualDupes = combined.filter((p) => !manualById.has(p.id));
+  return [...withoutManualDupes, ...manual];
+}
+
+/** Closed-trade P&amp;L totals for a set of history rows. */
+export function paperRealizedPnlSummary(trades: PaperTradeHistoryItem[]): {
+  profit: number;
+  loss: number;
+  net: number;
+} {
+  const closed = trades.filter((t) => t.status === 'CLOSED' && t.pnl != null);
+  let profit = 0;
+  let loss = 0;
+  for (const trade of closed) {
+    const pnl = trade.pnl ?? 0;
+    if (pnl > 0) {
+      profit += pnl;
+    } else if (pnl < 0) {
+      loss += pnl;
+    }
+  }
+  return { profit, loss, net: profit + loss };
 }
 
 /** True when the board row may show LTP (broker-verified or offline mock). */

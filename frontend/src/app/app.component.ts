@@ -96,7 +96,7 @@ import {
   StrategyLiveRecommendation,
   StrategyRecommendationOptionContract,
 } from './core/strategies.models';
-import { ManualTransactionType } from './core/manual-trading.models';
+import { ManualTradingSnapshot, ManualTransactionType } from './core/manual-trading.models';
 import { TradeTicketService } from './core/trade-ticket.service';
 import {
   contextFromOption,
@@ -124,6 +124,7 @@ import {
   lastTradedSessionDateKey,
   istSessionBucketStart,
   boardDisplayLast,
+  rescaleLastTradedSessionToAnchor,
   chartSeriesHasInvalidIntradayBars,
   logChartDatasetPipelineStep,
   mergeChartCandlesStable,
@@ -172,6 +173,8 @@ import {
   isPaperStopLossExit,
   isPaperTargetExit,
   mergePaperPositions,
+  paperPositionsFromManual,
+  paperRealizedPnlSummary,
   paperPositionCapitalUsed,
   paperTradeCapitalUsed,
   paperTradeEntryPrice,
@@ -575,6 +578,8 @@ export class AppComponent implements OnInit, AfterViewInit {
   agentError = '';
   tradeTicketGuardMessage = '';
   tradeHistory: PaperTradeHistoryResponse | null = null;
+  /** Live manual paper book (ticket / MANUAL desk) merged into TRADES open P&amp;L. */
+  manualPaperBook: ManualTradingSnapshot | null = null;
   historyRange: TradeHistoryRange = '1m';
   historyPage = 1;
   readonly historyPageSize = 10;
@@ -935,6 +940,18 @@ export class AppComponent implements OnInit, AfterViewInit {
         this.historyError = '';
         this.clampHistoryPage();
         this.clampPaperLedgerPage();
+        this.bumpView();
+      });
+
+    merge(interval(8_000), this.tradingRefresh.paperHistoryRefresh$)
+      .pipe(
+        startWith(0),
+        filter(() => this.centerView === 'trades' && this.tradePanelTab === 'paper'),
+        switchMap(() => this.board.manualTrading('PAPER').pipe(catchError(() => of(null)))),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((manual) => {
+        this.manualPaperBook = manual;
         this.bumpView();
       });
 
@@ -2383,45 +2400,66 @@ export class AppComponent implements OnInit, AfterViewInit {
     return trade.indicativePrice * trade.quantity;
   }
 
-  paperTodayPnlSummary(): { profit: number; loss: number; net: number } {
-    const closed = (this.tradeHistory?.trades ?? []).filter(
-      (t) => t.status === 'CLOSED' && t.pnl != null,
-    );
-    let profit = 0;
-    let loss = 0;
-    for (const trade of closed) {
-      const pnl = trade.pnl ?? 0;
-      if (pnl > 0) {
-        profit += pnl;
-      } else if (pnl < 0) {
-        loss += pnl;
-      }
+  /** Trades in the active TRADES → Paper time range (day / week / month / custom IST). */
+  private paperTradesInSelectedPeriod(): PaperTradeHistoryItem[] {
+    if (this.historyCustomDateOpen && !this.historyDateFrom) {
+      return [];
     }
-    return { profit, loss, net: profit + loss };
+    let items = filterExecutedPaperHistoryTrades(this.tradeHistory?.trades ?? []);
+    if (this.historyDateFilterActive()) {
+      const from = this.historyDateFrom!;
+      const to = this.historyDateTo || from;
+      items = items.filter((t) => paperTradeHistoryInIstDateRange(t, from, to));
+    } else if (this.historyRange === 'today') {
+      const today = istTodayCalendarYmd();
+      items = items.filter((t) => paperTradeHistoryInIstDateRange(t, today, today));
+    }
+    return items;
+  }
+
+  paperPeriodClosedCount(): number {
+    return this.paperTradesInSelectedPeriod().filter((t) => t.status === 'CLOSED').length;
+  }
+
+  paperTodayPnlSummary(): { profit: number; loss: number; net: number } {
+    return paperRealizedPnlSummary(this.paperTradesInSelectedPeriod());
   }
 
   displayPaperTotalPnl(): number {
-    if (this.paperAgent != null && this.paperAgent.totalPnl != null) {
+    if (this.tradeHistory) {
+      return this.paperDisplayUnrealizedPnl() + this.paperTodayPnlSummary().net;
+    }
+    if (this.paperAgent?.totalPnl != null) {
       return this.paperAgent.totalPnl;
     }
-    if (this.historyRange === 'today' && this.tradeHistory) {
-      return this.tradeHistory.summary.realizedPnl;
-    }
-    return 0;
+    return this.paperDisplayUnrealizedPnl();
   }
 
   displayPaperRealizedPnl(): number {
+    if (this.tradeHistory) {
+      return this.paperTodayPnlSummary().net;
+    }
     if (this.paperAgent?.realizedPnl != null) {
       return this.paperAgent.realizedPnl;
-    }
-    if (this.historyRange === 'today' && this.tradeHistory) {
-      return this.tradeHistory.summary.realizedPnl;
     }
     return 0;
   }
 
+  /** Closed trades in the selected period when nothing is still open (TRADES → Paper). */
+  paperRecentClosedTrades(): PaperTradeHistoryItem[] {
+    return this.paperTradesInSelectedPeriod()
+      .filter((t) => t.status === 'CLOSED')
+      .sort((a, b) => {
+        const at = Date.parse(a.closedAt ?? a.createdAt ?? '') || 0;
+        const bt = Date.parse(b.closedAt ?? b.createdAt ?? '') || 0;
+        return bt - at;
+      })
+      .slice(0, 8);
+  }
+
   paperDisplayPositions(): PaperPosition[] {
-    return mergePaperPositions(this.paperAgent?.positions, this.tradeHistory?.trades ?? []);
+    const manual = paperPositionsFromManual(this.manualPaperBook?.positions ?? []);
+    return mergePaperPositions(this.paperAgent?.positions, this.tradeHistory?.trades ?? [], manual);
   }
 
   paperDisplayPositionsForView(): PaperPosition[] {
@@ -2443,10 +2481,15 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   paperDisplayUnrealizedPnl(): number {
+    const open = this.paperDisplayPositions();
+    const manualOpen = open.filter((p) => normalizeCatalogStrategyId(p.strategy) === 'MANUAL_TRADE');
+    if (manualOpen.length > 0) {
+      return open.reduce((sum, p) => sum + (p.pnl ?? 0), 0);
+    }
     if (this.paperAgent?.performance?.unrealizedPnl != null && (this.paperAgent.positions?.length ?? 0) > 0) {
       return this.paperAgent.performance.unrealizedPnl;
     }
-    return this.paperDisplayPositions().reduce((sum, p) => sum + (p.pnl ?? 0), 0);
+    return open.reduce((sum, p) => sum + (p.pnl ?? 0), 0);
   }
 
   tradeDetailsPanelTitle(): string {
@@ -4195,6 +4238,19 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   displayUtilizedFunds(): number | null {
+    if (this.centerView === 'trades' && this.tradePanelTab === 'paper') {
+      const manualDeployed = this.manualPaperBook?.capital?.deployedCapital;
+      if (manualDeployed != null && manualDeployed > 0) {
+        return manualDeployed;
+      }
+      const fromOpen = this.paperDisplayPositions().reduce(
+        (sum, p) => sum + (p.capitalRequired ?? 0),
+        0,
+      );
+      if (fromOpen > 0) {
+        return fromOpen;
+      }
+    }
     return this.brokerUtilizedFunds ?? this.paperAgent?.brokerUtilizedFunds ?? null;
   }
 
@@ -6623,10 +6679,6 @@ export class AppComponent implements OnInit, AfterViewInit {
     const fromBoard = boardSymbolDisplayLast(this.selected);
     if (fromBoard != null) {
       const sessionOpen = isIstCashSessionOpen(Math.floor(Date.now() / 1000));
-      // Closed market: headline must match last visible candle (not stale board LTP).
-      if (!sessionOpen && chartClose > 0 && chartMatchesSelection) {
-        return chartClose;
-      }
       if (sessionOpen && this.selected?.quoteQuality === 'VerifiedLive') {
         return fromBoard;
       }
@@ -6743,6 +6795,19 @@ export class AppComponent implements OnInit, AfterViewInit {
       });
       this.chartPersistence.remove(this.chartRequestKey());
     }
+    const row =
+      this.boardData?.symbols.find(
+        (s) => s.name.toUpperCase() === (data.name ?? '').toUpperCase(),
+      ) ?? (this.selected?.name?.toUpperCase() === data.name?.toUpperCase() ? this.selected : undefined);
+    const sessionOpen = isIstCashSessionOpen(Math.floor(Date.now() / 1000));
+    const anchor = data.last > 0 ? data.last : row?.last ?? 0;
+    candles = rescaleLastTradedSessionToAnchor(
+      candles,
+      anchor,
+      this.chartInterval,
+      sessionOpen,
+      row?.quoteQuality,
+    );
     console.log('[CHART-1] resolved', { candleCount: candles.length });
     logChartDatasetPipelineStep('6_frontend_resolveChartCandlesForApply', candles);
     return candles;

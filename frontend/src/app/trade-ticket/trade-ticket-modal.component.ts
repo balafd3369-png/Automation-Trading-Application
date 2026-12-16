@@ -130,6 +130,7 @@ export class TradeTicketModalComponent implements OnInit {
         instrumentType: ctx.instrumentType,
         underlying: ctx.underlying,
         symbol: ctx.symbol,
+        expiry: ctx.instrumentType === 'OPTION' ? ctx.expiry : null,
       })
       .pipe(catchError(() => of(null)))
       .subscribe((rules) => {

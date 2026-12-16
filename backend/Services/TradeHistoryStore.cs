@@ -469,7 +469,14 @@ public sealed class TradeHistoryStore
     private List<PaperTradeHistorySnapshot> ReadPaperTradesBetween(
         SqliteConnection connection,
         DateTimeOffset from,
-        DateTimeOffset to)
+        DateTimeOffset to) =>
+        ReadPaperTradesBetween(connection, from, to, StrategyPaperPnlUserId);
+
+    private List<PaperTradeHistorySnapshot> ReadPaperTradesBetween(
+        SqliteConnection connection,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        string userId)
     {
         using var command = connection.CreateCommand();
         command.CommandText =
@@ -485,11 +492,36 @@ public sealed class TradeHistoryStore
               )
             ORDER BY created_at DESC;
             """;
-        Add(command, "$user", StrategyPaperPnlUserId);
+        Add(command, "$user", userId);
         Add(command, "$from", UtcText(from));
         Add(command, "$to", UtcText(to));
         var rows = ReadPaperTradeRowHeaders(command);
         return MaterializePaperTradeRows(connection, rows);
+    }
+
+    private static List<PaperTradeHistorySnapshot> MergePaperTradesById(
+        IReadOnlyList<PaperTradeHistorySnapshot> primary,
+        IReadOnlyList<PaperTradeHistorySnapshot> extra)
+    {
+        if (extra.Count == 0)
+        {
+            return primary.ToList();
+        }
+
+        var map = new Dictionary<string, PaperTradeHistorySnapshot>(StringComparer.OrdinalIgnoreCase);
+        foreach (var trade in primary)
+        {
+            map[trade.Id] = trade;
+        }
+
+        foreach (var trade in extra)
+        {
+            map[trade.Id] = trade;
+        }
+
+        return map.Values
+            .OrderByDescending(t => t.ClosedAt ?? t.OpenedAt ?? t.CreatedAt)
+            .ToList();
     }
 
     private List<PaperTradeHistorySnapshot> ReadGlobalStrategyPaperTradesBetween(
@@ -820,7 +852,18 @@ public sealed class TradeHistoryStore
         lock (_gate)
         {
             using var connection = Open();
-            var trades = NormalizePaperTrades(ReadPaperTradesBetween(connection, from, to), capitalPerTrade);
+            var ledgerUser = StrategyPaperPnlUserId;
+            var viewerUser = ActiveUserId;
+            var raw = ReadPaperTradesBetween(connection, from, to, ledgerUser);
+            if (!string.Equals(ledgerUser, viewerUser, StringComparison.Ordinal))
+            {
+                var manualForViewer = ReadPaperTradesBetween(connection, from, to, viewerUser)
+                    .Where(t => string.Equals(t.TradeSource, TradeSourceWire.Manual, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                raw = MergePaperTradesById(raw, manualForViewer);
+            }
+
+            var trades = NormalizePaperTrades(raw, capitalPerTrade);
             var closed = trades.Where(trade => trade.Status == "CLOSED").ToList();
             var exitStats = SummarizeExitOutcomes(closed.Select(trade => (trade.Pnl, trade.ExitReason)));
             return new(
@@ -1155,7 +1198,9 @@ public sealed class TradeHistoryStore
             using var transaction = connection.BeginTransaction();
             using var trade = connection.CreateCommand();
             trade.Transaction = transaction;
-            var capital = legs.Sum(leg => leg.EntryPrice * leg.Quantity);
+            var capital = proposal.CapitalRequired > 0
+                ? proposal.CapitalRequired
+                : legs.Sum(leg => leg.EntryPrice * leg.Quantity);
             trade.CommandText =
                 """
                 INSERT OR REPLACE INTO paper_trades
@@ -1185,8 +1230,8 @@ public sealed class TradeHistoryStore
                 command.CommandText =
                     """
                     INSERT OR REPLACE INTO paper_trade_legs
-                        (id,trade_id,symbol,underlying,instrument_type,side,ratio,quantity,proposed_price,entry_price,current_price)
-                    VALUES($id,$trade,$symbol,$underlying,$instrument,$side,1,$quantity,$price,$entry,$entry);
+                        (id,trade_id,symbol,underlying,instrument_type,side,ratio,quantity,proposed_price,entry_price,current_price,strike,option_right,expiry)
+                    VALUES($id,$trade,$symbol,$underlying,$instrument,$side,1,$quantity,$price,$entry,$entry,$strike,$right,$expiry);
                     """;
                 Add(command, "$id", leg.Id);
                 Add(command, "$trade", proposal.Id);
@@ -1197,6 +1242,9 @@ public sealed class TradeHistoryStore
                 Add(command, "$quantity", leg.Quantity);
                 Add(command, "$price", DecimalText(leg.EntryPrice));
                 Add(command, "$entry", DecimalText(leg.EntryPrice));
+                Add(command, "$strike", leg.Strike is null ? DBNull.Value : DecimalText(leg.Strike.Value));
+                Add(command, "$right", leg.OptionRight is null ? DBNull.Value : leg.OptionRight);
+                Add(command, "$expiry", leg.Expiry is null ? DBNull.Value : UtcText(leg.Expiry.Value));
                 command.ExecuteNonQuery();
             }
             InsertEvent(connection, transaction, proposal.Id, "PROPOSED", proposal.Reason, null, openedAt);
@@ -1226,7 +1274,7 @@ public sealed class TradeHistoryStore
 
             var from = DateTimeOffset.UtcNow.AddYears(-5);
             var to = DateTimeOffset.UtcNow.AddDays(1);
-            return ReadPaperTradesBetween(connection, from, to).FirstOrDefault(t => t.Id == tradeId);
+            return ReadPaperTradesBetween(connection, from, to, ActiveUserId).FirstOrDefault(t => t.Id == tradeId);
         }
     }
 
@@ -1258,10 +1306,36 @@ public sealed class TradeHistoryStore
         lock (_gate)
         {
             using var connection = Open();
-            var trades = ReadPaperTradesBetween(connection, from, to)
+            var trades = ReadPaperTradesBetween(connection, from, to, ActiveUserId)
                 .Where(t => string.Equals(t.TradeSource, TradeSourceWire.Manual, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             return NormalizePaperTrades(trades, capitalPerTrade);
+        }
+    }
+
+    public void UpdateLegOptionFields(
+        string tradeId,
+        string legId,
+        decimal strike,
+        string optionRight,
+        DateTimeOffset expiry)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                """
+                UPDATE paper_trade_legs
+                SET strike=$strike, option_right=$right, expiry=$expiry
+                WHERE id=$id AND trade_id=$trade;
+                """;
+            Add(command, "$strike", DecimalText(strike));
+            Add(command, "$right", optionRight);
+            Add(command, "$expiry", UtcText(expiry));
+            Add(command, "$id", legId);
+            Add(command, "$trade", tradeId);
+            command.ExecuteNonQuery();
         }
     }
 

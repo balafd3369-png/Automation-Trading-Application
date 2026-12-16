@@ -26,6 +26,7 @@ import {
   ManualTransactionType,
 } from '../core/manual-trading.models';
 import { TradeTicketService } from '../core/trade-ticket.service';
+import { TradingRefreshService } from '../core/trading-refresh.service';
 import { InstrumentKind, normalizeInstrumentType } from '../core/instrument-type.util';
 
 export interface DeskWatchlistRow {
@@ -58,6 +59,7 @@ export class ManualTradingPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly tradingRefresh = inject(TradingRefreshService);
 
   executionMode: ManualExecutionMode = 'PAPER';
   instrumentType: ManualInstrumentType = 'STOCK';
@@ -486,6 +488,8 @@ export class ManualTradingPageComponent implements OnInit {
       .subscribe((res) => {
         if (res) {
           this.statusMessage = res.message;
+          this.bookTab = 'positions';
+          this.tradingRefresh.requestPaperRefresh();
           this.refresh();
         }
       });
@@ -539,6 +543,7 @@ export class ManualTradingPageComponent implements OnInit {
     this.board.closeManualPosition(this.executionMode, tradeId).subscribe({
       next: (res) => {
         this.statusMessage = res.message;
+        this.tradingRefresh.requestPaperRefresh();
         this.refresh();
       },
       error: (err) => {

@@ -3,6 +3,7 @@
     <div class="terminal-bar__left">
       <h1 class="terminal-title">Trade desk</h1>
       <span class="terminal-tag">MANUAL</span>
+      <p class="terminal-desk-hint">Live book here · consolidated week/month history under <strong>TRADES → Paper</strong></p>
       @if (boardData?.feed) {
         <span class="feed-pill">{{ boardData!.feed }}</span>
       }
@@ -425,13 +426,14 @@
               <div class="table-wrap">
                 <table class="terminal-table">
                   <thead>
-                    <tr><th>Closed</th><th>Symbol</th><th>P&amp;L</th><th>Reason</th></tr>
+                    <tr><th>Closed</th><th>Symbol</th><th>Qty</th><th>P&amp;L</th><th>Reason</th></tr>
                   </thead>
                   <tbody>
                     @for (t of snapshot!.tradeHistory; track t.id) {
                       <tr>
                         <td class="cell-dim">{{ t.closedAt || t.createdAt }}</td>
                         <td>{{ t.underlying }}</td>
+                        <td>{{ t.quantity }}</td>
                         <td [class.up]="(t.pnl ?? 0) >= 0" [class.down]="(t.pnl ?? 0) < 0">{{ t.pnl | number: '1.2-2' }}</td>
                         <td class="cell-dim">{{ t.exitReason }}</td>
                       </tr>

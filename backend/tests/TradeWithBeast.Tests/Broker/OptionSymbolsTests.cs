@@ -6,6 +6,16 @@ namespace TradeWithBeast.Tests.Broker;
 public sealed class OptionSymbolsTests
 {
     [Fact]
+    public void TryParseBrokerQuoteKey_reads_weekly_nifty_option()
+    {
+        Assert.True(OptionSymbols.TryParseBrokerQuoteKey("NFO:NIFTY26D2225800CE", out var contract));
+        Assert.Equal("NIFTY", contract.Underlying);
+        Assert.Equal(25800m, contract.Strike);
+        Assert.Equal("CE", contract.Side);
+        Assert.Equal(new DateTime(2026, 12, 22), contract.Expiry.Date);
+    }
+
+    [Fact]
     public void QuoteKeys_builds_nfo_aliases_for_nifty_option()
     {
         var expiry = new DateTime(2026, 9, 18);

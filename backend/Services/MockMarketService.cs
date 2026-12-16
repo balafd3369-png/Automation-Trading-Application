@@ -3210,6 +3210,18 @@ public sealed class MockMarketService : IHostedService, IDisposable, ISystemHeal
         return await RefreshOptionChainAsync(underlying, expiry).WaitAsync(ct);
     }
 
+    /// <summary>Cached premium only (no broker call), for marking open option positions.</summary>
+    public decimal? CachedOptionLast(string underlying, DateTime expiry, decimal strike, string side)
+    {
+        if (!_optionChainCache.TryGetValue(OptionChainCacheKey(underlying, expiry), out var cached))
+        {
+            return null;
+        }
+
+        var hit = cached.Chain.FirstOrDefault(q => q.Strike == strike && q.Side.Equals(side, StringComparison.OrdinalIgnoreCase));
+        return hit is { Last: > 0 } ? hit.Last : null;
+    }
+
     private static string OptionChainCacheKey(string underlying, DateTime expiry) =>
         $"{underlying.Trim().ToUpperInvariant()}:{expiry:yyyy-MM-dd}";
 

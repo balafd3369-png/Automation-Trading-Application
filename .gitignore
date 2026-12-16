@@ -29,6 +29,8 @@ backend/build-out/
 backend/render-publish-check/
 backend/publish/
 deploy/digitalocean/artifacts/
+# Downloaded at runtime by ExchangeLotCatalog (public Dhan CDN CSV)
+backend/data/exchange-instrument-master.csv
 local-wip/
 *.sqlite
 *.sqlite-journal

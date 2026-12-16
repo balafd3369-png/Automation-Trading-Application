@@ -231,6 +231,8 @@ else if (appConfig.Dhan.Enabled)
 
 builder.Services.AddHostedService<DhanReferenceFeedHostedService>();
 builder.Services.AddHostedService<DhanBootstrapHostedService>();
+builder.Services.AddSingleton<ExchangeLotCatalog>();
+builder.Services.AddHostedService<ExchangeLotCatalogHostedService>();
 builder.Services.AddHostedService<OptionChartLiveHostedService>();
 
 

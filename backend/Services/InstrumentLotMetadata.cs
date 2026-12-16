@@ -15,6 +15,11 @@ public static class InstrumentLotMetadata
 
     public static void Configure(IConfiguration configuration)
     {
+        if (_configuredLotsPinned)
+        {
+            return;
+        }
+
         var section = configuration.GetSection("InstrumentLots");
         _indexLots = ReadLotMap(section.GetSection("Index"));
         _equityFnoLots = ReadLotMap(section.GetSection("EquityFno"));
@@ -25,7 +30,29 @@ public static class InstrumentLotMetadata
         }
     }
 
-    public static int LotSize(string underlying)
+    private static Func<string, DateOnly?, int?>? _exchangeLots;
+
+    /// <summary>Exchange instrument master lots win over configured fallbacks once loaded.</summary>
+    public static void UseExchangeLots(Func<string, DateOnly?, int?>? lookup)
+    {
+        if (!_configuredLotsPinned)
+        {
+            _exchangeLots = lookup;
+        }
+    }
+
+    private static bool _configuredLotsPinned;
+
+    /// <summary>Tests share this static across in-process hosts; keep them on deterministic configured lots.</summary>
+    internal static void PinConfiguredLots()
+    {
+        _configuredLotsPinned = true;
+        _exchangeLots = null;
+    }
+
+    public static int LotSize(string underlying) => LotSize(underlying, expiry: null);
+
+    public static int LotSize(string underlying, DateOnly? expiry)
     {
         if (string.IsNullOrWhiteSpace(underlying))
         {
@@ -33,6 +60,11 @@ public static class InstrumentLotMetadata
         }
 
         var key = underlying.Trim();
+        if (_exchangeLots?.Invoke(key, expiry) is int exchangeLot && exchangeLot > 0)
+        {
+            return exchangeLot;
+        }
+
         if (_indexLots.TryGetValue(key, out var indexLot))
         {
             return indexLot;
@@ -44,6 +76,20 @@ public static class InstrumentLotMetadata
         }
 
         return 1;
+    }
+
+    /// <summary>True when the exchange (or config fallback) lists F&amp;O contracts for this underlying.</summary>
+    public static bool HasFnoContracts(string underlying, DateOnly? expiry = null)
+    {
+        if (string.IsNullOrWhiteSpace(underlying))
+        {
+            return false;
+        }
+
+        var key = underlying.Trim();
+        return _exchangeLots?.Invoke(key, expiry) is > 0
+            || _indexLots.ContainsKey(key)
+            || _equityFnoLots.ContainsKey(key);
     }
 
     public static bool IsIndexUnderlying(string underlying)
@@ -73,7 +119,8 @@ public static class InstrumentLotMetadata
     private static IReadOnlyDictionary<string, int> DefaultIndexLots() =>
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
-            ["NIFTY"] = 75,
+            ["NIFTY"] = 65,
+            ["MIDCPNIFTY"] = 120,
             ["BANKNIFTY"] = 30,
             ["FINNIFTY"] = 60,
             ["SENSEX"] = 20,

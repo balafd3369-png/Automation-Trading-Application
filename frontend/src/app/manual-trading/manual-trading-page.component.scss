@@ -38,6 +38,18 @@
   text-transform: uppercase;
 }
 
+.terminal-desk-hint {
+  margin: 0;
+  width: 100%;
+  font-size: 0.72rem;
+  color: var(--twb-muted, #64748b);
+  font-weight: 400;
+
+  strong {
+    font-weight: 600;
+  }
+}
+
 .terminal-tag,
 .feed-pill {
   font-size: 0.58rem;

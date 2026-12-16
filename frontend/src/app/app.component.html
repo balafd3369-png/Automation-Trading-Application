@@ -2050,7 +2050,7 @@
           </div>
           @if (tradeHistory) {
             <p class="trade-page-meta">
-              {{ paperTodayDateLabel() }} · {{ tradeHistory.summary.closedTrades }} closed today · net
+              {{ paperTradePeriodLabel() }} · {{ paperPeriodClosedCount() }} closed · net
               <strong [class.up]="paperTodayPnlSummary().net >= 0" [class.down]="paperTodayPnlSummary().net < 0">
                 ₹{{ paperTodayPnlSummary().net | number: '1.0-0' }}
               </strong>
@@ -2062,7 +2062,7 @@
         <section class="paper-session-board twb-glass-card" aria-label="Session metrics">
         <header class="paper-hero" aria-label="Paper session summary">
           <div class="paper-hero-card" [class.up]="paperTodayPnlSummary().net >= 0" [class.down]="paperTodayPnlSummary().net < 0">
-            <small>Today net · {{ paperTodayDateLabel() }}</small>
+            <small>Period net · {{ paperTradePeriodLabel() }}</small>
             <strong>₹{{ paperTodayPnlSummary().net | number: '1.2-2' }}</strong>
             <span class="paper-hero-sub">
               +₹{{ paperTodayPnlSummary().profit | number: '1.2-2' }} /
@@ -2080,10 +2080,10 @@
             <span class="paper-hero-sub">{{ paperDisplayPositions().length }} open position{{ paperDisplayPositions().length === 1 ? '' : 's' }}</span>
           </div>
           <div class="paper-hero-card" [class.up]="displayPaperRealizedPnl() >= 0" [class.down]="displayPaperRealizedPnl() < 0">
-            <small>Realized today</small>
+            <small>Realized · {{ paperTradePeriodLabel() }}</small>
             <strong>₹{{ displayPaperRealizedPnl() | number: '1.2-2' }}</strong>
             <span class="paper-hero-sub">
-              {{ paperAgent?.performance?.closedTrades ?? tradeHistory?.summary?.closedTrades ?? 0 }} closed
+              {{ paperPeriodClosedCount() }} closed
               · SL {{ paperAgent?.performance?.stopLossHits || 0 }}
               · TP {{ paperAgent?.performance?.targetHits || 0 }}
             </span>
@@ -2141,8 +2141,31 @@
                     </article>
                   }
                 </div>
+              } @else if (paperRecentClosedTrades().length) {
+                <p class="paper-empty-positions">
+                  No <strong>open</strong> positions right now. Your trades for this period are closed — see the list
+                  below or scroll to <strong>Time range</strong> for the full ledger.
+                </p>
+                <ul class="paper-recent-closed" aria-label="Recently closed paper trades">
+                  @for (t of paperRecentClosedTrades(); track t.id) {
+                    <li>
+                      <span class="paper-recent-closed__sym">{{ t.underlying }}</span>
+                      <span class="paper-recent-closed__meta">{{ historyTradeStrategyLabel(t) }} · {{ t.status }}</span>
+                      <span
+                        class="paper-recent-closed__pnl"
+                        [class.up]="(t.pnl ?? 0) >= 0"
+                        [class.down]="(t.pnl ?? 0) < 0"
+                      >
+                        ₹{{ t.pnl | number: '1.2-2' }}
+                      </span>
+                    </li>
+                  }
+                </ul>
               } @else {
-                <p class="paper-empty-positions">No open paper positions. Setups will appear here when the agent admits trades.</p>
+                <p class="paper-empty-positions">
+                  No open paper positions yet. Manual trades from the ticket or <strong>MANUAL</strong> desk and strategy
+                  setups appear here while open; closed trades show in the ledger below.
+                </p>
               }
             </section>
           </div>

@@ -416,6 +416,7 @@ export class BoardService {
           instrumentType: query.instrumentType,
           underlying: query.underlying,
           symbol: query.symbol,
+          ...(query.expiry ? { expiry: query.expiry } : {}),
         },
       })
       .pipe(timeout(8_000));

@@ -5379,6 +5379,44 @@
   color: var(--muted);
 }
 
+.paper-recent-closed {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+    align-items: center;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+  }
+
+  &__sym {
+    font-weight: 700;
+    font-size: 0.88rem;
+  }
+
+  &__meta {
+    grid-column: 1;
+    font-size: 0.72rem;
+    color: var(--muted);
+  }
+
+  &__pnl {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 .paper-empty-positions,
 .paper-history-hint {
   margin: 12px 0 0;
