@@ -152,6 +152,15 @@ import {
   todayIstDateKey,
 } from './core/chart-ui.util';
 import {
+  buildDefaultLogicalRange,
+  clearChartViewport,
+  clampLogicalRange,
+  isUsableViewportState,
+  loadChartViewport,
+  saveChartViewport,
+  type ChartViewportState,
+} from './core/chart-viewport.util';
+import {
   assertHistoricalBarsUnchanged,
   isDhanChartSource,
   isPlatformChartSource,
@@ -313,6 +322,11 @@ type TvChart = {
     fitContent(): void;
     scrollToRealTime(): void;
     setVisibleLogicalRange(range: { from: number; to: number }): void;
+    getVisibleLogicalRange(): { from: number; to: number } | null;
+    subscribeVisibleLogicalRangeChange(
+      handler: (range: { from: number; to: number } | null) => void,
+    ): void;
+    options?(): { barSpacing?: number };
   };
   subscribeClick(handler: (param: { point?: { x: number; y: number }; time?: number }) => void): void;
   subscribeCrosshairMove(handler: (param: TvCrosshairParam) => void): void;
@@ -465,6 +479,11 @@ export class AppComponent implements OnInit, AfterViewInit {
   /** `chartRequestKey()` for the candles currently on the chart (symbol + interval). */
   private lastAppliedChartKey = '';
   private lastChartIngressSource: ChartCandleIngressSource = 'UNKNOWN';
+  /** User (or restored) viewport owns the time scale — do not force default fit on resize/merge. */
+  private userChartViewportTouched = false;
+  /** Skip persist while we programmatically set logical range. */
+  private suppressViewportPersist = false;
+  private viewportPersistTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly chartDataCache = new Map<string, ChartResponse>();
   private readonly chartCacheMax = 16;
   /** Background-warmed option chains keyed by `UNDERLYING|yyyy-MM-dd`. */
@@ -1377,6 +1396,10 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.chartHostIntersection?.disconnect();
     this.chartHostIntersection = undefined;
     this.chartHostVisible = false;
+    if (this.viewportPersistTimer) {
+      clearTimeout(this.viewportPersistTimer);
+      this.viewportPersistTimer = null;
+    }
     void this.chartLive.disconnect();
     this.tvChart?.remove();
     this.tvChart = undefined;
@@ -1389,6 +1412,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.drawingTrendSeries.clear();
     this.chartResize?.disconnect();
     this.chartResize = undefined;
+    this.userChartViewportTouched = false;
+    this.suppressViewportPersist = false;
     this.loadedChartName = '';
     this.lastChart = undefined;
     this.lastIndicatorCandleKey = '';
@@ -2802,8 +2827,9 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   /** In-page OTP bar only while disconnected; when connected use top-bar Broker menu (more chart height). */
+  /** OTP and connect UI live only in the title-bar Broker panel — no duplicate strip above the status bar. */
   showBrokerConnectionBar(): boolean {
-    return this.centerView === 'market' && !this.brokerConnected;
+    return false;
   }
 
   toggleBrokerBarCollapse(): void {
@@ -2830,21 +2856,7 @@ export class AppComponent implements OnInit, AfterViewInit {
 
   /** Admin checklist on Dashboard/Stocks when shared feed is still demo or broker disconnected. */
   showAdminMarketFeedSetup(): boolean {
-    if (!this.canManagePlatformBroker() || this.brokerConnected || this.centerView !== 'market') {
-      return false;
-    }
-    if (this.brokerDhanDisplayPrimary && this.brokerDhanReferenceConfigured) {
-      return false;
-    }
-    // Check if dismissed for today
-    if (this.isAdminFeedSetupDismissedToday()) {
-      return false;
-    }
-    if (this.brokerConnected) {
-      return !this.brokerDhanReferenceConfigured;
-    }
-    const feed = this.boardData?.feed ?? '';
-    return feed.includes('awaiting broker') || feed.includes('demo');
+    return false;
   }
 
   private readonly ADMIN_FEED_DISMISS_KEY = 'twb-admin-feed-setup-dismissed';
@@ -3414,6 +3426,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   setMarketKind(kind: MarketKind): void {
+    this.flushChartViewportPersist();
     this.marketKind = kind;
     if (kind === 'options') {
       this.optionsChartMode = 'contract';
@@ -3580,6 +3593,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   openOption(contract: OptionContract): void {
+    this.flushChartViewportPersist();
     this.marketNavTab = 'options';
     this.marketKind = 'options';
     this.optionsChartMode = 'contract';
@@ -3607,6 +3621,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   setOptionExpiry(expiry: string): void {
+    this.flushChartViewportPersist();
     this.optionExpiry = expiry;
     this.requestOptionChainReload();
     this.refreshOptionContractRails();
@@ -4978,6 +4993,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (id === this.chartInterval) {
       return;
     }
+    // Save current TF zoom before key changes / remount.
+    this.flushChartViewportPersist();
     this.chartInterval = id;
     this.loadedChartName = '';
     this.chartBusy = false;
@@ -4994,7 +5011,8 @@ export class AppComponent implements OnInit, AfterViewInit {
   setChartViewMode(mode: 'full' | 'max'): void {
     this.chartViewMode = mode;
     this.bumpView();
-    queueMicrotask(() => this.syncChartHostSize(true));
+    // Resize canvas only — do not steal pan/zoom when Max/Chart chrome changes host size.
+    queueMicrotask(() => this.syncChartHostSize(false));
   }
 
   cycleChartViewMode(): void {
@@ -5015,6 +5033,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (!this.shouldPollChartHost()) {
       return;
     }
+    // Keep pan/zoom if a remount happens while history reloads.
+    this.flushChartViewportPersist();
     this.chartRefreshPending = true;
     this.chartFullHistoryPending = true;
     this.chartPaintedFromCache = !!this.lastChart?.candles?.length;
@@ -5033,7 +5053,9 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (!date) {
       if (this.lastChart) {
         this.updateZonePriceLines(this.chartZoneLevels(this.lastChart));
-        this.applyChartTimeScaleViewport(this.lastChart.candles.length, this.lastChart.name);
+        if (!this.userChartViewportTouched) {
+          this.applyChartTimeScaleViewport(this.lastChart.candles.length, this.lastChart.name);
+        }
       }
       this.bumpView();
       return;
@@ -5048,7 +5070,9 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.historicalZoneError = '';
     if (this.lastChart) {
       this.updateZonePriceLines(this.chartZoneLevels(this.lastChart));
-      this.applyChartTimeScaleViewport(this.lastChart.candles.length, this.lastChart.name);
+      if (!this.userChartViewportTouched) {
+        this.applyChartTimeScaleViewport(this.lastChart.candles.length, this.lastChart.name);
+      }
     }
     this.bumpView();
   }
@@ -5118,7 +5142,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (!range) {
       return;
     }
-    this.tvChart.timeScale().setVisibleLogicalRange(range);
+    this.userChartViewportTouched = true;
+    this.setChartLogicalRange(range);
   }
 
   chartDataRangeLabel(): string {
@@ -5269,8 +5294,14 @@ export class AppComponent implements OnInit, AfterViewInit {
     }
     this.activeIndicators = new Set(this.activeIndicators);
     saveChartIndicatorPrefs(this.activeIndicators);
+    // RSI pane margins can nudge LW layout — keep the current time window.
+    const kept = this.captureVisibleLogicalRange();
     this.applyIndicatorLayout();
     this.updateIndicators();
+    if (kept) {
+      this.setChartLogicalRange(kept);
+    }
+    queueMicrotask(() => this.syncChartHostSize(false));
     this.bumpView();
   }
 
@@ -5297,6 +5328,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (!this.tvChart) {
       return;
     }
+    clearChartViewport(this.chartRequestKey());
+    this.userChartViewportTouched = false;
     this.tvChart.timeScale().applyOptions({
       barSpacing: CHART_TIME_SCALE_DEFAULTS.barSpacing,
       minBarSpacing: CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
@@ -5311,7 +5344,10 @@ export class AppComponent implements OnInit, AfterViewInit {
       // because the chart uses compressed LW timestamps that differ from real Unix time).
       const last = (this.lastChart?.candles.length ?? 1) - 1;
       if (last >= 0) {
-        this.tvChart.timeScale().setVisibleLogicalRange({ from: Math.max(0, last - 120), to: last + CHART_TIME_SCALE_DEFAULTS.rightOffset });
+        this.setChartLogicalRange({
+          from: Math.max(0, last - 120),
+          to: last + CHART_TIME_SCALE_DEFAULTS.rightOffset,
+        });
       }
     }
   }
@@ -5450,6 +5486,10 @@ export class AppComponent implements OnInit, AfterViewInit {
 
   /** Drop chart instance + in-memory series; keeps host div for remount. */
   private teardownChartInstance(): void {
+    if (this.viewportPersistTimer) {
+      clearTimeout(this.viewportPersistTimer);
+      this.viewportPersistTimer = null;
+    }
     this.tvChart?.remove();
     this.tvChart = undefined;
     this.candleSeries = undefined;
@@ -5464,6 +5504,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.lastIndicatorCandleKey = '';
     this.sessionMarkerKey = '';
     this.lastAppliedChartKey = '';
+    this.userChartViewportTouched = false;
+    this.suppressViewportPersist = false;
   }
 
   private markChartApplied(): void {
@@ -5510,6 +5552,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
 
   private prepareChartInstrumentSwitch(): void {
+    this.flushChartViewportPersist();
     this.loadedChartName = '';
     this.chartBusy = false;
     this.chartPollInFlight = false;
@@ -7095,10 +7138,16 @@ export class AppComponent implements OnInit, AfterViewInit {
     }
   }
 
-  /** Default zoom: last ~2 sessions for indices so 15-day history is not crushed into dots. */
+  /**
+   * Default zoom: last-N bars for indices, equities, and option premiums so history is not crushed.
+   * Day timeframe still uses fitContent.
+   */
   private applyChartTimeScaleViewport(barCount: number, symbolName: string): void {
-    if (!this.tvChart || this.chartInterval === 'day') {
-      this.tvChart?.timeScale().fitContent();
+    if (!this.tvChart) {
+      return;
+    }
+    if (this.chartInterval === 'day') {
+      this.withViewportPersistSuppressed(() => this.tvChart!.timeScale().fitContent());
       return;
     }
     const sessionOpen = isIstCashSessionOpen(Math.floor(Date.now() / 1000));
@@ -7106,35 +7155,34 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (!sessionOpen) {
       this.tvChart.timeScale().applyOptions({ rightOffset: 0 });
     }
-    const last = barCount - 1;
     if (barCount <= 6) {
-      this.tvChart.timeScale().fitContent();
+      this.withViewportPersistSuppressed(() => this.tvChart!.timeScale().fitContent());
       return;
     }
-    if (this.isIndex(symbolName) && barCount > 90) {
-      const visible = Math.min(
-        barCount,
-        this.chartInterval === 'minute' ? 240 : this.chartInterval === '5minute' ? 195 : 165,
-      );
-      const from = Math.max(0, last - visible + 1);
-      const to = last + rightPad;
-      const plot = chartPlotWidthFromHost(this.chartHost?.nativeElement?.clientWidth ?? 0);
-      const spacing = chartBarSpacingForLogicalSpan(
-        plot,
-        to - from,
-        CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
-      );
-      this.tvChart.timeScale().applyOptions({
-        barSpacing: spacing,
-        minBarSpacing: CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
-      });
-      this.tvChart.timeScale().setVisibleLogicalRange({ from, to });
+    const range = buildDefaultLogicalRange(
+      barCount,
+      this.chartInterval,
+      this.isIndex(symbolName),
+      rightPad,
+    );
+    if (!range) {
+      this.withViewportPersistSuppressed(() => this.tvChart!.timeScale().fitContent());
       return;
     }
-    this.tvChart.timeScale().fitContent();
+    const plot = chartPlotWidthFromHost(this.chartHost?.nativeElement?.clientWidth ?? 0);
+    const spacing = chartBarSpacingForLogicalSpan(
+      plot,
+      range.to - range.from,
+      CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
+    );
+    this.tvChart.timeScale().applyOptions({
+      barSpacing: spacing,
+      minBarSpacing: CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
+    });
+    this.setChartLogicalRange(range);
   }
 
-  /** Match Lightweight Charts canvas to host and refit time scale after layout changes. */
+  /** Match Lightweight Charts canvas to host. Only refit defaults when explicitly requested and user has not owned the viewport. */
   private syncChartHostSize(refitViewport = false): void {
     const host = this.chartHost?.nativeElement;
     if (!this.tvChart || !host) {
@@ -7146,13 +7194,141 @@ export class AppComponent implements OnInit, AfterViewInit {
       return;
     }
     this.tvChart.resize(width, height);
-    if (!refitViewport) {
+    if (!refitViewport || this.userChartViewportTouched) {
       return;
     }
     const bars = this.lastChart?.candles.length ?? 0;
     const name = this.lastChart?.name ?? this.selectedName;
     if (bars > 0) {
       this.applyChartTimeScaleViewport(bars, name);
+    }
+  }
+
+  private setChartLogicalRange(range: { from: number; to: number }): void {
+    if (!this.tvChart) {
+      return;
+    }
+    this.withViewportPersistSuppressed(() => {
+      this.tvChart!.timeScale().setVisibleLogicalRange(range);
+    });
+  }
+
+  private withViewportPersistSuppressed(fn: () => void): void {
+    this.suppressViewportPersist = true;
+    try {
+      fn();
+    } finally {
+      queueMicrotask(() => {
+        this.suppressViewportPersist = false;
+      });
+    }
+  }
+
+  private tryRestoreChartViewport(barCount: number): boolean {
+    const key = this.chartRequestKey();
+    const saved = loadChartViewport(key);
+    if (!isUsableViewportState(saved, barCount)) {
+      return false;
+    }
+    const sessionOpen = isIstCashSessionOpen(Math.floor(Date.now() / 1000));
+    const rightPad = sessionOpen ? CHART_TIME_SCALE_DEFAULTS.rightOffset : 0;
+    const clamped = clampLogicalRange(saved.from, saved.to, barCount, rightPad);
+    if (!clamped) {
+      return false;
+    }
+    if (typeof saved.barSpacing === 'number' && saved.barSpacing > 0) {
+      this.tvChart?.timeScale().applyOptions({
+        barSpacing: saved.barSpacing,
+        minBarSpacing: CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
+      });
+    } else {
+      const plot = chartPlotWidthFromHost(this.chartHost?.nativeElement?.clientWidth ?? 0);
+      const spacing = chartBarSpacingForLogicalSpan(
+        plot,
+        clamped.to - clamped.from,
+        CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
+      );
+      this.tvChart?.timeScale().applyOptions({
+        barSpacing: spacing,
+        minBarSpacing: CHART_TIME_SCALE_DEFAULTS.minBarSpacing,
+      });
+    }
+    this.userChartViewportTouched = true;
+    this.setChartLogicalRange(clamped);
+    return true;
+  }
+
+  private bindChartViewportPersistence(): void {
+    if (!this.tvChart) {
+      return;
+    }
+    const scale = this.tvChart.timeScale();
+    this.ngZone.runOutsideAngular(() => {
+      scale.subscribeVisibleLogicalRangeChange((range) => {
+        if (this.suppressViewportPersist || !range) {
+          return;
+        }
+        this.userChartViewportTouched = true;
+        if (this.viewportPersistTimer) {
+          clearTimeout(this.viewportPersistTimer);
+        }
+        this.viewportPersistTimer = setTimeout(() => {
+          this.viewportPersistTimer = null;
+          this.persistCurrentChartViewport();
+        }, 350);
+      });
+    });
+  }
+
+  private persistCurrentChartViewport(): void {
+    if (!this.tvChart || this.suppressViewportPersist) {
+      return;
+    }
+    const range = this.tvChart.timeScale().getVisibleLogicalRange?.();
+    if (!range || range.to <= range.from) {
+      return;
+    }
+    const barCount = this.lastChart?.candles.length ?? 0;
+    const clamped = clampLogicalRange(range.from, range.to, Math.max(barCount, 2));
+    if (!clamped) {
+      return;
+    }
+    let barSpacing: number | undefined;
+    try {
+      barSpacing = this.tvChart.timeScale().options?.()?.barSpacing;
+    } catch {
+      barSpacing = undefined;
+    }
+    const state: ChartViewportState = {
+      from: clamped.from,
+      to: clamped.to,
+      barSpacing,
+      savedAt: Date.now(),
+    };
+    saveChartViewport(this.chartRequestKey(), state);
+  }
+
+  /** Immediate persist (cancel debounce) before remount / TF / symbol switch / Refresh. */
+  private flushChartViewportPersist(): void {
+    if (this.viewportPersistTimer) {
+      clearTimeout(this.viewportPersistTimer);
+      this.viewportPersistTimer = null;
+    }
+    this.persistCurrentChartViewport();
+  }
+
+  private captureVisibleLogicalRange(): { from: number; to: number } | null {
+    if (!this.tvChart) {
+      return null;
+    }
+    try {
+      const range = this.tvChart.timeScale().getVisibleLogicalRange?.();
+      if (!range || range.to <= range.from) {
+        return null;
+      }
+      return { from: range.from, to: range.to };
+    } catch {
+      return null;
     }
   }
 
@@ -7236,9 +7412,12 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.updateZonePriceLines(this.chartZoneLevels(data));
     this.updateSessionMarkers(data);
     this.markChartApplied();
-    if (bgMerge && this.tvChart && candles.length >= 16) {
+    // Background history merge must not steal pan/zoom once the user (or a restored viewport) owns it.
+    if (bgMerge && this.tvChart && candles.length >= 16 && !this.userChartViewportTouched) {
       queueMicrotask(() => {
-        this.applyChartTimeScaleViewport(candles.length, data.name);
+        if (!this.userChartViewportTouched) {
+          this.applyChartTimeScaleViewport(candles.length, data.name);
+        }
       });
     }
     if (bgMerge) {
@@ -7418,14 +7597,21 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.updateSessionMarkers(data);
     this.loadDrawings();
     this.renderDrawings();
-    this.applyChartTimeScaleViewport(candles.length, data.name);
+    this.userChartViewportTouched = false;
+    const restored = this.tryRestoreChartViewport(candles.length);
+    if (!restored) {
+      this.applyChartTimeScaleViewport(candles.length, data.name);
+    }
     if (this.historicalZoneDate && this.historicalZone?.name === data.name) {
       this.focusChartOnTradeDate(this.historicalZoneDate);
     }
+    this.bindChartViewportPersistence();
+    // Resize canvas to host after layout; do not re-apply defaults (would wipe restore/user zoom).
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => this.syncChartHostSize(true));
+      requestAnimationFrame(() => this.syncChartHostSize(false));
     });
     console.log('[CHART-6] viewport applied', {
+      restored,
       canvasesInHost: host.querySelectorAll('canvas').length,
       canvasesInDoc: document.querySelectorAll('.tv-chart canvas').length,
     });
@@ -7793,9 +7979,10 @@ export class AppComponent implements OnInit, AfterViewInit {
 
   private bindChartResize(host: HTMLElement): void {
     // Run outside Angular zone so resize notifications don't trigger CD on every frame.
+    // Resize only — never force default viewport (H-line status / toolbar layout used to reset zoom).
     this.ngZone.runOutsideAngular(() => {
       this.chartResize = new ResizeObserver(() => {
-        this.syncChartHostSize(true);
+        this.syncChartHostSize(false);
       });
       this.chartResize.observe(host);
     });

@@ -290,29 +290,9 @@
             </p>
           }
           @if (canManagePlatformBroker() && !brokerDhanOnly) {
-          <div class="broker-admin-session-tools">
-            <p class="broker-card-hint broker-card-hint-tight">
-              Testing: disconnect clears the server token and stops the platform worker WS. Reconnect with Request OTP (admin only).
-            </p>
-            <div class="broker-card-actions">
-              @if (brokerConnected || brokerMstockSessionStale()) {
-                <button type="button" class="broker-disconnect" [disabled]="brokerBusy" (click)="disconnectBroker(true)">
-                  Disconnect m.Stock
-                </button>
-              }
-              <button
-                type="button"
-                class="broker-primary"
-                [disabled]="brokerBusy"
-                (click)="reconnectMstockBroker()"
-              >
-                {{ brokerConnected ? 'Reconnect (OTP)' : 'Connect m.Stock' }}
-              </button>
-            </div>
-            @if (brokerMstockSessionStale()) {
-              <p class="broker-card-msg warn">Session stale — platform worker will not receive ticks until you reconnect.</p>
-            }
-          </div>
+          @if (brokerMstockSessionStale()) {
+            <p class="broker-card-msg warn">Session stale — use Disconnect then Request OTP below.</p>
+          }
           @for (choice of brokerChoices; track choice.id) {
             <article
               class="broker-card"
@@ -837,16 +817,7 @@
       class="editor"
       [class.trades-mode]="centerView === 'trades'"
       [class.options-market]="centerView === 'market' && marketKind === 'options'"
-      [class.broker-bar-visible]="showBrokerConnectionBar()"
     >
-      @if (centerView === 'market' && !brokerConnected) {
-        <p class="broker-dashboard-hint">
-          Connect <strong>m.Stock</strong> from the
-          <strong>Broker</strong> menu in the top bar (status dot next to Theme).
-          <button type="button" class="si-dash-link" (click)="showSuperIntelligence()">Super Intelligence</button>
-          — October 360° strategy journal.
-        </p>
-      }
       @if (centerView === 'market') {
       <div class="editor-head">
       <div class="tabs index-tabs">
@@ -1210,9 +1181,11 @@
               <span class="tv-sep"></span>
               <button type="button" [class.active]="drawTool === 'hline'" (click)="setDrawTool('hline')" title="Horizontal support / resistance">H-line</button>
               <button type="button" [class.active]="drawTool === 'trend'" (click)="setDrawTool('trend')" title="Trend line across chart (two clicks)">Trend line</button>
-              @if (drawTool !== 'none') {
-                <button type="button" (click)="cancelDrawing()">Cancel</button>
-              }
+              <span class="tv-draw-cancel-slot" aria-hidden="true">
+                @if (drawTool !== 'none') {
+                  <button type="button" (click)="cancelDrawing()">Cancel</button>
+                }
+              </span>
               <button type="button" [disabled]="!selectedDrawingId" (click)="deleteSelectedDrawing()">Delete</button>
               <button type="button" (click)="clearDrawings()">Clear</button>
               <span class="tv-sep"></span>
@@ -1260,36 +1233,40 @@
               </button>
               <button type="button" class="go-live" (click)="goLive()">Go live</button>
             </div>
-            @if (historicalZoneBusy) {
-              <div class="historical-zone-status">Loading zones for {{ historicalZoneDate }}…</div>
-            } @else if (historicalZone) {
-              <div class="historical-zone-status historical-zone-status--active">
-                Showing {{ historicalZone.name }} zones for {{ historicalZone.tradeDate }}
-                · open {{ historicalZone.todayOpen | number: '1.2-2' }}
-              </div>
-            } @else if (historicalZoneError) {
-              <div class="historical-zone-status historical-zone-status--error">{{ historicalZoneError }}</div>
-            }
-            @if (drawingStatus) {
-              <div class="drawing-status">{{ drawingStatus }}</div>
-            }
-            @if (drawings.length) {
-              <div class="drawing-list" aria-label="Saved drawings">
-                @for (drawing of drawings; track drawing.id; let number = $index) {
-                  <button
-                    type="button"
-                    [class.active]="selectedDrawingId === drawing.id"
-                    (click)="selectDrawing(drawing.id)"
-                  >
-                    {{ drawing.kind === 'hline' ? 'H-line' : 'Trend' }} {{ number + 1 }}
-                    @if (drawing.price != null) {
-                      · {{ drawing.price | number: '1.2-2' }}
-                    }
-                  </button>
-                }
-              </div>
-            }
             <div class="chart-stage" [class.chart-stage-loading]="chartRefreshPending || (chartBusy && !lastChart?.candles?.length)">
+              @if (historicalZoneBusy || historicalZone || historicalZoneError || drawingStatus || drawings.length) {
+                <div class="chart-drawing-overlays">
+                  @if (historicalZoneBusy) {
+                    <div class="historical-zone-status historical-zone-status-overlay">Loading zones for {{ historicalZoneDate }}…</div>
+                  } @else if (historicalZone) {
+                    <div class="historical-zone-status historical-zone-status-overlay historical-zone-status--active">
+                      Showing {{ historicalZone.name }} zones for {{ historicalZone.tradeDate }}
+                      · open {{ historicalZone.todayOpen | number: '1.2-2' }}
+                    </div>
+                  } @else if (historicalZoneError) {
+                    <div class="historical-zone-status historical-zone-status-overlay historical-zone-status--error">{{ historicalZoneError }}</div>
+                  }
+                  @if (drawingStatus) {
+                    <div class="drawing-status drawing-status-overlay" role="status">{{ drawingStatus }}</div>
+                  }
+                  @if (drawings.length) {
+                    <div class="drawing-list drawing-list-overlay" aria-label="Saved drawings">
+                      @for (drawing of drawings; track drawing.id; let number = $index) {
+                        <button
+                          type="button"
+                          [class.active]="selectedDrawingId === drawing.id"
+                          (click)="selectDrawing(drawing.id)"
+                        >
+                          {{ drawing.kind === 'hline' ? 'H-line' : 'Trend' }} {{ number + 1 }}
+                          @if (drawing.price != null) {
+                            · {{ drawing.price | number: '1.2-2' }}
+                          }
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              }
               @if (chartRefreshPending || (chartBusy && !lastChart?.candles?.length)) {
                 <div class="chart-loading-overlay" aria-live="polite">Loading chart…</div>
               }
@@ -1355,128 +1332,6 @@
       }
       }
 
-      @if (showAdminMarketFeedSetup()) {
-      <aside class="admin-feed-setup" aria-label="Admin market feed setup">
-        <div class="admin-feed-setup-header">
-          <p class="admin-feed-setup-title">Admin: live prices for you and all testers</p>
-          <button type="button" class="admin-feed-setup-close" (click)="dismissAdminFeedSetup()" title="Dismiss (resets next trading day)">✕</button>
-        </div>
-        <ol class="admin-feed-setup-steps">
-          <li>
-            <strong>Platform login</strong> (Admin role) —
-            @if (auth.isAuthenticated && auth.isAdmin) {
-              <span class="admin-feed-setup-ok">signed in</span>
-            } @else {
-              <button type="button" class="broker-link-btn" (click)="goToPlatformLogin()">Go to login</button>
-              — required before OTP will work.
-            }
-          </li>
-          <li>
-            <strong>m.Stock</strong> (UI: top <button type="button" class="broker-link-btn" (click)="openBrokerHubForLogin()">Broker</button>
-            → User ID + password, then Request OTP below) — one session feeds everyone’s charts.
-            <button type="button" class="broker-link-btn" [disabled]="brokerBusy" (click)="reconnectMstockBroker()">
-              Disconnect / reconnect
-            </button>
-            for 1D.1 testing.
-          </li>
-          <li>
-            <strong>Data feed</strong> — m.Stock-only (prices, charts, options). Dhan is disabled by default on this environment.
-            @if (brokerDhanDisplayPrimary) {
-              <span class="admin-feed-setup-warn">Server still has Dhan display on — set <code>Dhan__Enabled=false</code> to match.</span>
-            } @else {
-              <span class="admin-feed-setup-ok">m.Stock session drives the board</span>
-            }
-          </li>
-        </ol>
-      </aside>
-      }
-
-      @if (showBrokerConnectionBar()) {
-      <div class="broker-bar" [class.broker-bar-compact]="brokerConnected && brokerBarCollapsed">
-        @if (brokerConnected && brokerBarCollapsed) {
-          <!-- COMPACT CONNECTED STRIP -->
-          <span class="broker-live-dot"></span>
-          <span class="broker-label">{{ brokerDisplayName }}</span>
-          @if (brokerMstockSessionStale()) {
-            <span class="broker-connected-pill warn">Stale session</span>
-          } @else {
-            <span class="broker-connected-pill">Connected</span>
-          }
-          @if (displayAvailableFunds() != null) {
-            <span class="broker-funds">
-              ₹{{ displayAvailableFunds() | number: '1.0-0' }} available
-              @if (displayUtilizedFunds() != null) {
-                · ₹{{ displayUtilizedFunds() | number: '1.0-0' }} utilized
-              }
-            </span>
-          }
-          <span class="broker-msg" [class.ok]="brokerConnected">{{ brokerMessage }}</span>
-          <button type="button" class="broker-expand-btn" (click)="toggleBrokerBarCollapse()" title="Show broker controls">
-            ▾ Manage
-          </button>
-        } @else {
-          <!-- FULL BAR -->
-          @if (brokerDhanOnly) {
-            <span class="broker-label">Dhan</span>
-            @if (brokerConnected) {
-              <span class="broker-connected-pill">Connected</span>
-              @if (displayAvailableFunds() != null) {
-                <span class="broker-funds">
-                  ₹{{ displayAvailableFunds() | number: '1.0-0' }} available
-                  @if (displayUtilizedFunds() != null) {
-                    · ₹{{ displayUtilizedFunds() | number: '1.0-0' }} utilized
-                  }
-                </span>
-              }
-            } @else {
-              <span class="broker-connected-pill warn">Not configured</span>
-            }
-          } @else {
-            <span class="broker-label">m.Stock</span>
-            @if (!brokerConnected) {
-              <button type="button" class="broker-primary" [disabled]="brokerBusy" (click)="requestBrokerOtp()">
-                Request OTP
-              </button>
-              <input
-                class="broker-otp-input"
-                [(ngModel)]="otp"
-                name="otp"
-                maxlength="8"
-                inputmode="numeric"
-                autocomplete="one-time-code"
-                placeholder="Enter OTP"
-                [disabled]="!otpRequested || brokerBusy"
-                (keyup.enter)="submitBrokerOtp()"
-              />
-              <button type="button" class="broker-bar-submit" [disabled]="!otpRequested || brokerBusy || !otp.trim()" (click)="submitBrokerOtp()">Submit OTP</button>
-            } @else {
-              <span class="broker-label">{{ brokerDisplayName }}</span>
-              @if (brokerMstockSessionStale()) {
-                <span class="broker-connected-pill warn">Stale session</span>
-              } @else {
-                <span class="broker-connected-pill">Connected</span>
-              }
-              @if (displayAvailableFunds() != null) {
-                <span class="broker-funds">
-                  ₹{{ displayAvailableFunds() | number: '1.0-0' }} available
-                  @if (displayUtilizedFunds() != null) {
-                    · ₹{{ displayUtilizedFunds() | number: '1.0-0' }} utilized
-                  }
-                </span>
-              }
-              <button type="button" class="broker-disconnect" [disabled]="brokerBusy" (click)="disconnectBroker(true)">
-                Disconnect
-              </button>
-              <button type="button" class="broker-primary" [disabled]="brokerBusy" (click)="reconnectMstockBroker()">Reconnect</button>
-              <button type="button" class="broker-expand-btn broker-expand-btn-collapse" (click)="toggleBrokerBarCollapse()" title="Collapse broker bar">
-                ▴ Collapse
-              </button>
-            }
-          }
-          <span class="broker-msg" [class.ok]="brokerConnected">{{ brokerMessage }}</span>
-        }
-      </div>
-      }
       @if (centerView === 'trades') {
       <section
         class="agent-panel trade-details-page"

@@ -14,10 +14,16 @@
   display: none;
 }
 
-.ide.ide-auth-route .twb-route-outlet {
+/* Routed components mount as siblings after router-outlet, not inside it. */
+.ide.ide-auth-route > .twb-route-outlet ~ * {
   display: block;
   position: relative;
   z-index: 2;
+  min-height: 100dvh;
+}
+
+.ide.ide-auth-route .twb-route-outlet {
+  display: none;
 }
 
 .ide {
@@ -3785,6 +3791,15 @@
   font-size: 12px;
 }
 
+.historical-zone-status-overlay {
+  border: 1px solid var(--chart-chrome-border, var(--border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--chart-chrome-bg, #111) 92%, transparent);
+  border-bottom: 1px solid var(--chart-chrome-border, var(--border));
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+}
+
 .historical-zone-status--active {
   color: #3fb950;
 }
@@ -3813,6 +3828,26 @@
   margin: 0 6px;
 }
 
+.tv-draw-cancel-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 4.5rem;
+  min-height: 1.75rem;
+}
+
+.chart-drawing-overlays {
+  position: absolute;
+  top: 0.35rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
 .drawing-status {
   padding: 5px 10px;
   color: #f9a825;
@@ -3821,12 +3856,27 @@
   font-size: 11px;
 }
 
+.drawing-status-overlay {
+  border: 1px solid #3b3218;
+  border-radius: 4px;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+}
+
 .drawing-list {
   display: flex;
   gap: 4px;
   padding: 5px 10px;
   overflow-x: auto;
   border-bottom: 1px solid var(--border);
+}
+
+.drawing-list-overlay {
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--chart-chrome-bg, #111) 92%, transparent);
+  pointer-events: auto;
 }
 
 .drawing-list button {
@@ -10637,11 +10687,15 @@
   display: none !important;
 }
 
-.ide.ide-feature-route .twb-route-outlet {
-  display: block;
+.ide.ide-feature-route > .twb-route-outlet ~ * {
+  display: block !important;
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+.ide.ide-feature-route .twb-route-outlet {
+  display: none;
 }
 
 @keyframes twb-select-stock-gradient {

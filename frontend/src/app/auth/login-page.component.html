@@ -1,0 +1,96 @@
+<div class="login-shell">
+  <div class="login-backdrop" aria-hidden="true"></div>
+
+  <main class="login-card" role="main">
+    <header class="login-brand">
+      <div class="login-mark" aria-hidden="true">TW</div>
+      <div>
+        <h1>Trade With Beast</h1>
+        <p class="login-tagline">Shared market data · personal paper trading</p>
+      </div>
+    </header>
+
+    <p class="login-note">
+      Sign in with your <strong>platform account</strong>. This is separate from m.Stock broker OTP in the trading UI.
+    </p>
+
+    <div class="login-tabs" role="tablist" aria-label="Account action">
+      <button
+        type="button"
+        role="tab"
+        class="login-tab"
+        [class.active]="mode === 'login'"
+        [attr.aria-selected]="mode === 'login'"
+        (click)="setMode('login')"
+      >
+        Sign in
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="login-tab"
+        [class.active]="mode === 'register'"
+        [attr.aria-selected]="mode === 'register'"
+        (click)="setMode('register')"
+      >
+        Create account
+      </button>
+    </div>
+
+    <form class="login-form" (ngSubmit)="onSubmit()" novalidate>
+      <label class="login-field">
+        <span>Email</span>
+        <input
+          type="email"
+          [(ngModel)]="email"
+          name="email"
+          autocomplete="email"
+          inputmode="email"
+          placeholder="you@example.com"
+          required
+          [disabled]="busy"
+        />
+      </label>
+
+      <label class="login-field">
+        <span>Password</span>
+        <input
+          type="password"
+          [(ngModel)]="password"
+          name="password"
+          autocomplete="{{ mode === 'register' ? 'new-password' : 'current-password' }}"
+          placeholder="{{ mode === 'register' ? 'At least 8 characters' : 'Your password' }}"
+          required
+          [disabled]="busy"
+        />
+      </label>
+
+      @if (mode === 'register') {
+        <label class="login-field">
+          <span>Display name <em class="login-optional">optional</em></span>
+          <input
+            type="text"
+            [(ngModel)]="displayName"
+            name="displayName"
+            autocomplete="name"
+            placeholder="How we greet you on the dashboard"
+            [disabled]="busy"
+          />
+        </label>
+      }
+
+      @if (message) {
+        <p class="login-message" role="alert">{{ message }}</p>
+      }
+
+      <button type="submit" class="login-submit" [disabled]="busy">
+        {{ busy ? 'Please wait…' : mode === 'register' ? 'Create account' : 'Sign in' }}
+      </button>
+    </form>
+
+    <footer class="login-footer">
+      <span class="login-footer-dot" aria-hidden="true"></span>
+      NSE-focused testing platform
+    </footer>
+  </main>
+</div>
